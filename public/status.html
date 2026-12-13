@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>My booking – Students' Connect Cabs</title>
+  <meta name="theme-color" content="#1f3a5f">
+  <link rel="icon" href="/favicon.png">
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <header class="site-header">
+    <div class="wrap">
+      <a class="brand" href="/"><img src="/logo.png" alt="Students' Connect"><span>Cab Booking<small>by Students' Connect</small></span></a>
+      <nav class="nav">
+        <a href="/#book">Book</a>
+        <a href="/#carpools" class="hide-sm">Carpools</a>
+        <a href="/status" class="active">My booking</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="wrap" style="max-width:640px;padding-top:32px;padding-bottom:32px">
+    <div class="card pad" id="lookup-card">
+      <h1 style="margin:0 0 4px;color:var(--navy);font-size:24px">Check your booking</h1>
+      <p class="muted" style="margin:0 0 18px">Enter the booking ID you got and the phone number you booked with.</p>
+      <form id="lookup" class="fields" novalidate>
+        <label class="f">Booking ID<input name="id" id="bid" placeholder="SCXXXXXX" autocapitalize="characters" required style="text-transform:uppercase"></label>
+        <label class="f">Phone number<input name="phone" id="bphone" type="tel" inputmode="tel" placeholder="10-digit mobile" required></label>
+        <div class="full"><button class="btn btn-navy" type="submit" id="lookup-btn">Find booking</button></div>
+      </form>
+      <div class="alert err" id="lookup-error" role="alert"></div>
+    </div>
+
+    <div class="card pad mt hidden" id="result"></div>
+  </main>
+
+  <footer class="site-footer">
+    <div class="wrap">
+      <div><b>Students' Connect</b><br>A Youth Advocacy Collective · BITS Pilani</div>
+      <div>Questions? <a data-wa-group href="#" target="_blank" rel="noopener">Join our WhatsApp group</a><br>or message <span data-contact-name></span>: <a data-wa-contact href="#" target="_blank" rel="noopener"><span data-contact-phone></span></a></div>
+    </div>
+  </footer>
+
+  <script src="/common.js"></script>
+  <script src="/status.js"></script>
+</body>
+</html>

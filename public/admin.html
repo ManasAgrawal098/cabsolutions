@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Admin – Students' Connect Cabs</title>
+  <meta name="theme-color" content="#1f3a5f">
+  <link rel="icon" href="/favicon.png">
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <header class="site-header">
+    <div class="wrap">
+      <a class="brand" href="/"><img src="/logo.png" alt="Students' Connect"><span>Bookings admin<small>Students' Connect Cabs</small></span></a>
+      <nav class="nav"><a href="/" class="hide-sm">View site</a><a href="#" id="logout" class="hidden">Log out</a></nav>
+    </div>
+  </header>
+
+  <main class="wrap" style="padding-bottom:40px">
+    <div class="card pad login" id="login">
+      <h1 style="margin:0 0 4px;color:var(--navy);font-size:22px">Team login</h1>
+      <p class="muted" style="margin:0 0 16px;font-size:14px">Use the admin password set in Vercel.</p>
+      <form id="login-form">
+        <label class="f">Password<input type="password" id="pw" autocomplete="current-password" required></label>
+        <button class="btn btn-navy mt" style="width:100%" type="submit">Log in</button>
+      </form>
+      <div class="alert err" id="login-error"></div>
+    </div>
+
+    <div id="dash" class="hidden">
+      <div class="admin-top">
+        <h1>Bookings</h1>
+        <div class="btn-row">
+          <button class="btn btn-ghost btn-sm" id="export">Export CSV</button>
+          <button class="btn btn-navy btn-sm" id="reload">Refresh</button>
+        </div>
+      </div>
+
+      <div class="stats">
+        <div class="card stat"><div class="k">Waiting to confirm</div><div class="v" id="s-pending">–</div></div>
+        <div class="card stat"><div class="k">Rides today</div><div class="v" id="s-today">–</div></div>
+        <div class="card stat"><div class="k">Confirmed upcoming</div><div class="v" id="s-upcoming">–</div></div>
+        <div class="card stat"><div class="k">Completed</div><div class="v" id="s-completed">–</div></div>
+      </div>
+
+      <form class="card filters" id="filters">
+        <label>Search<input name="q" placeholder="ID, name, phone, route"></label>
+        <label>Status
+          <select name="status">
+            <option value="">All</option>
+            <option value="pending">Pending</option>
+            <option value="confirmed">Confirmed</option>
+            <option value="completed">Completed</option>
+            <option value="cancelled">Cancelled</option>
+          </select>
+        </label>
+        <label>From<input type="date" name="from"></label>
+        <label>To<input type="date" name="to"></label>
+        <button class="btn btn-ghost btn-sm" type="button" id="clear">Clear</button>
+      </form>
+
+      <div class="alert err" id="dash-error"></div>
+      <p class="muted" id="count" style="font-size:13px;margin:0 0 8px"></p>
+      <div class="blist" id="list"></div>
+    </div>
+  </main>
+
+  <script src="/common.js"></script>
+  <script src="/admin.js"></script>
+</body>
+</html>

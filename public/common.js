@@ -1,0 +1,57 @@
+// Shared helpers for all pages
+const $ = (sel, el = document) => el.querySelector(sel);
+const $$ = (sel, el = document) => [...el.querySelectorAll(sel)];
+
+const rupees = (n) => (n == null ? 'On request' : `₹${Number(n).toLocaleString('en-IN')}`);
+
+function esc(s) {
+  return String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+
+function niceDate(iso, opts = { weekday: 'short', day: 'numeric', month: 'short' }) {
+  if (!iso) return '';
+  const [y, m, d] = iso.split('-').map(Number);
+  return new Date(Date.UTC(y, m - 1, d)).toLocaleDateString('en-IN', { ...opts, timeZone: 'UTC' });
+}
+
+function niceTime(hhmm) {
+  if (!hhmm) return '';
+  const [h, m] = hhmm.split(':').map(Number);
+  const ampm = h >= 12 ? 'PM' : 'AM';
+  return `${((h + 11) % 12) + 1}:${String(m).padStart(2, '0')} ${ampm}`;
+}
+
+async function api(path, options = {}) {
+  const res = await fetch(path, {
+    ...options,
+    headers: { 'Content-Type': 'application/json', ...(options.headers || {}) },
+  });
+  let data = {};
+  try { data = await res.json(); } catch { /* empty */ }
+  if (!res.ok) throw new Error(data.error || `Request failed (${res.status})`);
+  return data;
+}
+
+let _config;
+function getConfig() {
+  if (!_config) _config = api('/api/config');
+  return _config;
+}
+
+function waLink(phone, text) {
+  return `https://wa.me/${phone}?text=${encodeURIComponent(text)}`;
+}
+
+// Small storage helpers (storage can be blocked in some browsers)
+const store = {
+  get(k) { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } },
+  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* ignore */ } },
+};
+
+// Fill footer / contact bits present on every page
+getConfig().then((c) => {
+  $$('[data-wa-group]').forEach((a) => (a.href = c.whatsappGroup));
+  $$('[data-wa-contact]').forEach((a) => (a.href = `https://wa.me/${c.contactPhone}`));
+  $$('[data-contact-name]').forEach((el) => (el.textContent = c.contactName));
+  $$('[data-contact-phone]').forEach((el) => (el.textContent = `+${c.contactPhone.slice(0, 2)} ${c.contactPhone.slice(2, 7)} ${c.contactPhone.slice(7)}`));
+}).catch(() => {});

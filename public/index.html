@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Students' Connect Cabs – Cab booking for BITS Pilani</title>
+  <meta name="description" content="Book a cab from BITS Pilani to Delhi Airport, Gurugram, Jaipur, Loharu, Chirawa and more. Up to 25% cheaper, verified drivers, carpool option, pay by cash or UPI.">
+  <meta name="theme-color" content="#1f3a5f">
+  <link rel="icon" href="/favicon.png">
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <header class="site-header">
+    <div class="wrap">
+      <a class="brand" href="/"><img src="/logo.png" alt="Students' Connect"><span>Cab Booking<small>by Students' Connect</small></span></a>
+      <nav class="nav">
+        <a href="#book" class="active">Book</a>
+        <a href="#fares" class="hide-sm">Fares</a>
+        <a href="#carpools" class="hide-sm">Carpools</a>
+        <a href="/status">My booking</a>
+      </nav>
+    </div>
+  </header>
+
+  <section class="hero">
+    <div class="wrap">
+      <h1>Your cab home, confirmed in advance.</h1>
+      <p class="lead">No more chasing vendors the night before. Book a verified cab from BITS Pilani in under a minute and track it right here.</p>
+      <div class="pills">
+        <span class="pill"><b>Up to 25%</b> cheaper than other vendors</span>
+        <span class="pill">Verified drivers</span>
+        <span class="pill">Carpool &amp; split the fare</span>
+        <span class="pill">Pay cash or UPI</span>
+      </div>
+    </div>
+  </section>
+
+  <main class="wrap overlap" id="book">
+    <div class="grid-2">
+      <!-- Booking form -->
+      <div class="card pad" id="form-card">
+        <div class="form-title"><h2>Book a cab</h2><span class="muted" style="font-size:13px">Takes about a minute</span></div>
+
+        <div class="join-banner" id="join-banner">
+          <span id="join-text">Joining a carpool</span>
+          <button type="button" class="btn btn-ghost btn-sm" id="join-cancel">Book my own cab</button>
+        </div>
+
+        <form id="booking-form" novalidate>
+          <div class="step">1 · Trip</div>
+          <div class="fields">
+            <label class="f full">Route
+              <select name="routeId" id="routeId" required></select>
+            </label>
+            <div class="full hidden" id="other-fields">
+              <div class="fields">
+                <label class="f">Pickup location<input name="pickup" id="pickup" placeholder="e.g. BITS Pilani main gate"></label>
+                <label class="f">Drop location<input name="dropoff" id="dropoff" placeholder="e.g. Hisar bus stand"></label>
+                <label class="f full">Approx. distance in km <span class="hint">(optional, for an estimate)</span><input name="distanceKm" id="distanceKm" type="number" min="1" max="2000" inputmode="numeric" placeholder="e.g. 95"></label>
+              </div>
+            </div>
+            <label class="f">Date<input name="travelDate" id="travelDate" type="date" required></label>
+            <label class="f">Pickup time<input name="travelTime" id="travelTime" type="time" required></label>
+            <label class="f full" id="pickup-note-wrap">Pickup point / flight details <span class="hint">(optional)</span>
+              <input name="pickupNote" id="pickupNote" placeholder="e.g. Bhagirath Bhawan, or flight AI 0473 landing 14:20">
+            </label>
+          </div>
+
+          <div class="step">2 · Vehicle</div>
+          <div class="vehicle-pick" id="vehicle-pick"></div>
+          <div class="fields mt">
+            <label class="f">Passengers<input name="passengers" id="passengers" type="number" min="1" max="6" value="1" required inputmode="numeric"></label>
+          </div>
+          <label class="check mt" id="carpool-wrap">
+            <input type="checkbox" name="carpool" id="carpool">
+            <div><b>I'm open to carpooling</b><span>Other BITSians going the same way can join your cab and you split the fare.</span></div>
+          </label>
+
+          <div class="step">3 · Your details</div>
+          <div class="fields">
+            <label class="f">Full name<input name="name" id="name" autocomplete="name" required></label>
+            <label class="f">BITS ID <span class="hint">(optional)</span><input name="bitsId" id="bitsId" placeholder="2024A7PS0123P"></label>
+            <label class="f">WhatsApp number<input name="phone" id="phone" type="tel" inputmode="tel" autocomplete="tel" placeholder="10-digit mobile" required></label>
+            <label class="f">Email <span class="hint">(optional)</span><input name="email" id="email" type="email" autocomplete="email" placeholder="f2024xxxx@pilani.bits-pilani.ac.in"></label>
+            <label class="f full">Anything else? <span class="hint">(optional)</span><textarea name="notes" id="notes" placeholder="Luggage, stops on the way, etc."></textarea></label>
+          </div>
+          <div class="hp" aria-hidden="true"><label>Website<input name="website" tabindex="-1" autocomplete="off"></label></div>
+
+          <div class="fare-box">
+            <div>
+              <div class="lbl">Fare for the cab</div>
+              <div class="amt" id="fare-amt">—</div>
+              <div class="note" id="fare-note">Choose a route and vehicle</div>
+            </div>
+            <button class="btn btn-primary" type="submit" id="submit-btn">Request booking</button>
+          </div>
+          <div class="alert err" id="form-error" role="alert"></div>
+          <p class="muted" style="font-size:12px;margin:12px 0 0">Our team confirms every booking and shares driver details on WhatsApp. You pay after the ride, by cash or UPI.</p>
+        </form>
+
+        <div id="success" class="success hidden"></div>
+      </div>
+
+      <!-- Fares -->
+      <aside id="fares">
+        <div class="card pad">
+          <h2 style="margin:0 0 4px;color:var(--navy);font-size:20px">Fixed fares</h2>
+          <p class="muted" style="margin:0 0 12px;font-size:14px">Per cab, no hidden charges.</p>
+          <table class="fares" id="fares-table">
+            <thead><tr><th>Route</th><th class="num">Sedan</th><th class="num">Ertiga</th></tr></thead>
+            <tbody></tbody>
+          </table>
+          <div class="perkm"><span>Any other destination</span><b id="perkm-rate">₹11 / km</b></div>
+          <div class="features">
+            <div class="feature"><div class="ic">🛡️</div><div><b>Verified drivers and vehicles</b><span>Safety and punctuality come first.</span></div></div>
+            <div class="feature"><div class="ic">🤝</div><div><b>Carpool option</b><span>Share with fellow students and split the fare.</span></div></div>
+            <div class="feature"><div class="ic">💳</div><div><b>Pay after the ride</b><span>Cash or UPI, whichever suits you.</span></div></div>
+          </div>
+        </div>
+      </aside>
+    </div>
+
+    <!-- Carpools -->
+    <section class="section" id="carpools">
+      <h2>Open carpools</h2>
+      <p class="sub">These students are happy to share their cab. Join one and split the fare.</p>
+      <div class="rides" id="rides"><div class="empty">Loading…</div></div>
+    </section>
+
+    <!-- How it works -->
+    <section class="section" style="padding-top:0">
+      <h2>How it works</h2>
+      <p class="sub">From request to drop-off.</p>
+      <div class="how">
+        <div class="card"><div class="n">1</div><b>Request</b><span>Pick your route, time and vehicle. You get a booking ID instantly.</span></div>
+        <div class="card"><div class="n">2</div><b>Confirmation</b><span>We confirm and share the driver's name, number and car on WhatsApp.</span></div>
+        <div class="card"><div class="n">3</div><b>Ride</b><span>Your cab arrives at the pickup point on time.</span></div>
+        <div class="card"><div class="n">4</div><b>Pay</b><span>Pay after the ride by cash or UPI QR.</span></div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="wrap">
+      <div><b>Students' Connect</b><br>A Youth Advocacy Collective · BITS Pilani</div>
+      <div>Questions? <a data-wa-group href="#" target="_blank" rel="noopener">Join our WhatsApp group</a><br>or message <span data-contact-name></span>: <a data-wa-contact href="#" target="_blank" rel="noopener"><span data-contact-phone></span></a></div>
+    </div>
+  </footer>
+
+  <script src="/common.js"></script>
+  <script src="/book.js"></script>
+</body>
+</html>
