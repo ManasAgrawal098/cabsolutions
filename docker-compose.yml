@@ -1,0 +1,32 @@
+# Run the whole site locally:  docker compose up --build
+# Then open http://localhost:3000  (admin: http://localhost:3000/admin, password: admin123)
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: cabs
+      POSTGRES_PASSWORD: cabs
+      POSTGRES_DB: cabs
+    volumes:
+      - dbdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U cabs"]
+      interval: 2s
+      timeout: 3s
+      retries: 20
+
+  web:
+    build: .
+    ports:
+      - "3000:3000"
+    environment:
+      DATABASE_URL: postgres://cabs:cabs@db:5432/cabs
+      ADMIN_PASSWORD: admin123
+      # Paste your key to try automatic distance locally (optional)
+      GOOGLE_MAPS_API_KEY: ""
+    depends_on:
+      db:
+        condition: service_healthy
+
+volumes:
+  dbdata:

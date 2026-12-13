@@ -1,9 +1,10 @@
 (async function () {
   const form = $('#booking-form');
+  // Never let the browser submit the form itself (even before fares load)
+  form.addEventListener('submit', (e) => e.preventDefault());
   const routeSel = $('#routeId');
   const errBox = $('#form-error');
   let cfg;
-  let joining = null; // carpool ride being joined
 
   try {
     cfg = await getConfig();
@@ -19,13 +20,14 @@
       <td class="num">${r.sedan == null ? '<span class="na">On request</span>' : rupees(r.sedan)}</td>
       <td class="num">${r.ertiga == null ? '<span class="na">On request</span>' : rupees(r.ertiga)}</td></tr>`)
     .join('');
-  $('#perkm-rate').textContent = `₹${cfg.perKmRate} / km`;
+  for (const [v, r] of Object.entries(cfg.perKmRates)) { const el = $(`#perkm-${v}`); if (el) el.textContent = `₹${r}/km`; }
+  $('#perkm-sub').textContent = cfg.tollsExtra ? 'per km, plus tolls' : 'per km';
 
   // Route dropdown
   routeSel.innerHTML =
     '<option value="">Choose where you are going</option>' +
     cfg.routes.map((r) => `<option value="${r.id}">${esc(r.label)}</option>`).join('') +
-    `<option value="${cfg.otherRouteId}">Other destination (₹${cfg.perKmRate}/km)</option>`;
+    `<option value="${cfg.otherRouteId}">Other destination (from ₹${Math.min(...Object.values(cfg.perKmRates))}/km${tollsText(cfg)})</option>`;
 
   // Vehicle cards
   $('#vehicle-pick').innerHTML = Object.entries(cfg.vehicles)
@@ -50,17 +52,149 @@
 
   const vehicle = () => form.elements.vehicle.value;
 
+  // ── "Other destination": Google Maps place search + distance estimate ──
+  const est = { state: 'idle', data: null, token: 0 };
+  const picked = { pickup: null, dropoff: null }; // { label, placeId } chosen from suggestions
+
+  function fareForKm(km, v) {
+    const step = cfg.roundFareTo || 1;
+    return Math.round((km * (cfg.chargeReturnKm ? 2 : 1) * cfg.perKmRates[v]) / step) * step;
+  }
+
+  function placeFor(key) {
+    const text = $(`#${key}`).value.trim();
+    const p = picked[key];
+    return p && p.label === text ? { text, placeId: p.placeId } : { text, placeId: '' };
+  }
+
+  function fmtDuration(min) {
+    if (!min) return '';
+    const h = Math.floor(min / 60), m = min % 60;
+    return h ? `${h} h${m ? ` ${m} min` : ''}` : `${m} min`;
+  }
+
+  function renderEstimate() {
+    const box = $('#estimate');
+    box.className = 'full estimate';
+    if (est.state === 'idle') { box.classList.add('hidden'); return; }
+    if (est.state === 'loading') { box.classList.add('loading'); box.textContent = 'Finding the distance on Google Maps…'; return; }
+    if (est.state === 'err') { box.classList.add('err'); box.textContent = est.error; return; }
+    const d = est.data;
+    box.innerHTML = `
+      <div class="e-route"><span class="muted" style="font-size:12px;font-weight:700">BY ROAD</span>
+        <b>${esc($('#pickup').value.split(',')[0])} → ${esc($('#dropoff').value.split(',')[0])}</b></div>
+      <div class="e-stats">
+        <div><span>Distance</span><b>${d.km} km</b></div>
+        ${d.minutes ? `<div><span>Drive time</span><b>${fmtDuration(d.minutes)}</b></div>` : ''}
+        <div><span>Approx. fare (${esc(cfg.vehicles[vehicle()].label)})</span><b>${rupees(d.fares[vehicle()])}${cfg.tollsExtra ? '<small style="font-size:12px;font-weight:700"> + tolls</small>' : ''}</b></div>
+      </div>
+      <p class="e-note">This is an estimate. We'll confirm the exact price on WhatsApp after you request, based on demand and availability with our cab partners.</p>`;
+  }
+
+  let estTimer;
+  function requestEstimate(delay = 400) {
+    clearTimeout(estTimer);
+    if (!cfg.mapsEnabled || routeSel.value !== cfg.otherRouteId) return;
+    const from = placeFor('pickup'), to = placeFor('dropoff');
+    if (from.text.length < 3 || to.text.length < 3) { est.state = 'idle'; renderEstimate(); update(); return; }
+    const key = JSON.stringify([from, to]);
+    if ((est.state === 'ok' || est.state === 'loading') && est.key === key) return; // nothing changed
+    estTimer = setTimeout(async () => {
+      const token = ++est.token;
+      est.key = key;
+      est.state = 'loading'; renderEstimate(); update();
+      try {
+        const q = new URLSearchParams({ from: from.text, fromId: from.placeId, to: to.text, toId: to.placeId });
+        const data = await api(`/api/estimate?${q}`);
+        if (token !== est.token) return;
+        Object.assign(est, { state: 'ok', data });
+      } catch (e) {
+        if (token !== est.token) return;
+        Object.assign(est, { state: 'err', data: null, error: e.message });
+      }
+      renderEstimate(); update();
+    }, delay);
+  }
+
+  function setupAutocomplete(key) {
+    const input = $(`#${key}`);
+    const list = $(`#${key}-list`);
+    let items = [], active = -1, timer, reqNo = 0;
+
+    const close = () => { list.classList.remove('show'); input.setAttribute('aria-expanded', 'false'); active = -1; };
+    let note = '';
+    const draw = () => {
+      list.innerHTML = items.length
+        ? items.map((p, i) => `<li role="option" data-i="${i}" aria-selected="${i === active}"><b>${esc(p.main)}</b><span>${esc(p.secondary)}</span></li>`).join('')
+        : `<li class="ac-note">${esc(note || 'No matches. Check the spelling, or carry on: we will still try to find the distance.')}</li>`;
+      list.classList.add('show');
+      input.setAttribute('aria-expanded', 'true');
+    };
+    const showNote = (text) => { items = []; note = text; draw(); };
+    const choose = (i) => {
+      const p = items[i];
+      if (!p) return;
+      input.value = p.label;
+      picked[key] = { label: p.label, placeId: p.placeId };
+      close();
+      requestEstimate(0);
+    };
+
+    input.addEventListener('input', () => {
+      picked[key] = null;
+      est.state = 'idle'; est.key = null; est.token++; renderEstimate();
+      clearTimeout(timer);
+      if (!cfg.mapsEnabled) return;
+      const q = input.value.trim();
+      if (q.length < 3) { close(); return; }
+      showNote('Searching…');
+      timer = setTimeout(async () => {
+        const n = ++reqNo;
+        try {
+          const { places, hint } = await api(`/api/places?q=${encodeURIComponent(q)}`);
+          if (n !== reqNo || document.activeElement !== input) return;
+          items = places; active = -1; note = places.length ? '' : hint || ''; draw();
+        } catch {
+          if (n !== reqNo) return;
+          showNote("Couldn't load suggestions right now. Type the full place name and we'll still work out the distance.");
+        }
+      }, 250);
+    });
+    input.addEventListener('keydown', (e) => {
+      if (!list.classList.contains('show') || !items.length) return;
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        e.preventDefault();
+        active = (active + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length;
+        draw();
+      } else if (e.key === 'Enter' && active >= 0) { e.preventDefault(); choose(active); }
+      else if (e.key === 'Escape') close();
+    });
+    list.addEventListener('mousedown', (e) => {
+      const li = e.target.closest('li[data-i]');
+      if (li) { e.preventDefault(); choose(Number(li.dataset.i)); }
+    });
+    input.addEventListener('blur', () => { setTimeout(close, 120); requestEstimate(200); });
+  }
+  setupAutocomplete('pickup');
+  setupAutocomplete('dropoff');
+
   function update() {
     const routeId = routeSel.value;
     const isOther = routeId === cfg.otherRouteId;
     $('#other-fields').classList.toggle('hidden', !isOther);
+    if (isOther && !$('#pickup').value) $('#pickup').value = cfg.defaultPickup || '';
+    // Manual km box: always without Google Maps, otherwise only if the lookup failed
+    $('#km-wrap').classList.toggle('hidden', !isOther || (cfg.mapsEnabled && est.state !== 'err'));
     const route = cfg.routes.find((r) => r.id === routeId);
 
     // Vehicle prices + availability
     for (const key of Object.keys(cfg.vehicles)) {
       const el = $(`#vp-${key}`);
       const input = $(`#v-${key}`);
-      if (isOther) { el.textContent = `₹${cfg.perKmRate}/km`; input.disabled = false; }
+      if (isOther) {
+        el.textContent = est.state === 'ok' ? `≈ ${rupees(est.data.fares[key])}${tollsText(cfg)}` : `₹${cfg.perKmRates[key]}/km${tollsText(cfg)}`;
+        input.disabled = false;
+      }
       else if (route) {
         el.textContent = route[key] == null ? 'On request' : rupees(route[key]);
         input.disabled = false;
@@ -75,87 +209,35 @@
     // Fare
     let amt = '—', note = 'Choose a route and vehicle';
     if (isOther) {
-      const km = Number($('#distanceKm').value);
-      amt = km > 0 ? `≈ ${rupees(Math.round(km * cfg.perKmRate))}` : `₹${cfg.perKmRate}/km`;
-      note = 'Final fare is based on actual distance';
+      const manualKm = Number($('#distanceKm').value);
+      const per = `₹${cfg.perKmRates[vehicle()]}/km${cfg.chargeReturnKm ? ' (both ways)' : ''}`;
+      const tolls = cfg.tollsExtra ? ', plus tolls at actual' : '';
+      if (est.state === 'ok') {
+        amt = `≈ ${rupees(est.data.fares[vehicle()])}`;
+        note = `${est.data.km} km by road × ${per}${tolls}. Estimate: exact price confirmed on WhatsApp`;
+      } else if (est.state === 'loading') {
+        amt = '…'; note = 'Checking the distance on Google Maps';
+      } else if (manualKm > 0) {
+        amt = `≈ ${rupees(fareForKm(manualKm, vehicle()))}`;
+        note = `${manualKm} km × ${per}${tolls}. Estimate: exact price confirmed on WhatsApp`;
+      } else {
+        amt = per; note = `Enter pickup and drop to see the price${cfg.tollsExtra ? '. Tolls extra' : ''}`;
+      }
+      if (cfg.tollsExtra && amt !== '…') amt += ' + tolls';
     } else if (route) {
       const f = route[vehicle()];
       amt = rupees(f);
-      note = f == null ? 'We will share the fare when we confirm' : 'Fixed fare for the whole cab';
+      note = f == null ? 'We will share the fare on WhatsApp when we confirm' : 'Fixed fare for the whole cab. This price is final';
     }
-    if (joining) note = 'Shared ride: your share is confirmed by our team';
     $('#fare-amt').textContent = amt;
     $('#fare-note').textContent = note;
+    if (est.state === 'ok') renderEstimate();
   }
 
   form.addEventListener('input', update);
   form.addEventListener('change', update);
+  routeSel.addEventListener('change', () => requestEstimate(0));
   update();
-
-  // ── Carpool board ──
-  async function loadRides() {
-    const box = $('#rides');
-    try {
-      const { rides } = await api('/api/carpool');
-      if (!rides.length) {
-        box.innerHTML = '<div class="empty" style="grid-column:1/-1">No open carpools right now. Tick “open to carpooling” when you book and yours will show up here.</div>';
-        return;
-      }
-      box.innerHTML = rides.map((r) => `
-        <div class="card ride">
-          <div class="r-route">${esc(r.route_label)}</div>
-          <div class="r-when">${niceDate(r.travel_date)} · ${niceTime(r.travel_time)} · ${esc(cfg.vehicles[r.vehicle]?.label || r.vehicle)}</div>
-          <div class="seats" title="${r.seats_free} of ${r.capacity} seats free">
-            ${Array.from({ length: r.capacity }, (_, i) => `<span class="seat ${i >= r.seats_taken ? 'free' : ''}"></span>`).join('')}
-          </div>
-          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
-            <span class="muted" style="font-size:13px">${r.seats_free} seat${r.seats_free === 1 ? '' : 's'} free</span>
-            <button class="btn btn-navy btn-sm" data-join='${esc(JSON.stringify(r))}'>Join ride</button>
-          </div>
-        </div>`).join('');
-    } catch (e) {
-      box.innerHTML = `<div class="empty" style="grid-column:1/-1">${esc(e.message)}</div>`;
-    }
-  }
-  loadRides();
-
-  $('#rides').addEventListener('click', (e) => {
-    const btn = e.target.closest('[data-join]');
-    if (!btn) return;
-    const r = JSON.parse(btn.dataset.join);
-    joining = r;
-    if (cfg.routes.some((x) => x.id === r.route_id)) routeSel.value = r.route_id;
-    else {
-      routeSel.value = cfg.otherRouteId;
-      const [from, to] = r.route_label.split(' → ');
-      $('#pickup').value = from || '';
-      $('#dropoff').value = to || '';
-    }
-    dateInput.value = r.travel_date;
-    $('#travelTime').value = r.travel_time;
-    const vInput = $(`#v-${r.vehicle}`);
-    if (vInput) vInput.checked = true;
-    $('#passengers').max = r.seats_free;
-    $('#passengers').value = 1;
-    for (const el of [routeSel, dateInput, $('#travelTime')]) el.disabled = true;
-    $$('input[name=vehicle]').forEach((i) => (i.disabled = true));
-    $('#carpool-wrap').classList.add('hidden');
-    $('#join-text').textContent = `Joining ride ${r.id}: ${niceDate(r.travel_date)}, ${niceTime(r.travel_time)}`;
-    $('#join-banner').classList.add('show');
-    update();
-    $('#book').scrollIntoView({ behavior: 'smooth' });
-  });
-
-  function leaveJoin() {
-    joining = null;
-    for (const el of [routeSel, dateInput, $('#travelTime')]) el.disabled = false;
-    $$('input[name=vehicle]').forEach((i) => (i.disabled = false));
-    $('#passengers').removeAttribute('max');
-    $('#carpool-wrap').classList.remove('hidden');
-    $('#join-banner').classList.remove('show');
-    update();
-  }
-  $('#join-cancel').addEventListener('click', leaveJoin);
 
   // ── Submit ──
   form.addEventListener('submit', async (e) => {
@@ -190,13 +272,13 @@
       routeId,
       pickup,
       dropoff: isOther ? f.dropoff.value.trim() : route.to,
-      distanceKm: isOther ? f.distanceKm.value : null,
+      distanceKm: isOther ? (est.state === 'ok' ? est.data.km : f.distanceKm.value) : null,
+      pickupPlaceId: isOther ? placeFor('pickup').placeId : null,
+      dropoffPlaceId: isOther ? placeFor('dropoff').placeId : null,
       travelDate: f.travelDate.value,
       travelTime: f.travelTime.value,
       vehicle: vehicle(),
       passengers: f.passengers.value,
-      carpool: f.carpool.checked,
-      carpoolWith: joining ? joining.id : null,
       name: f.name.value.trim(),
       bitsId: f.bitsId.value.trim(),
       phone: f.phone.value.trim(),
@@ -223,7 +305,7 @@
 
   function showSuccess(b) {
     const v = cfg.vehicles[b.vehicle];
-    const fareText = b.carpool_with ? 'Shared, confirmed by our team' : b.est_fare != null ? rupees(b.est_fare) : b.fare_basis === 'per_km' ? `₹${cfg.perKmRate}/km` : 'On request';
+    const fareText = bookingFareText(b, cfg);
     const msg = [
       `Hi! I just booked a cab on the Students' Connect site.`,
       `Booking ID: ${b.id}`,
@@ -234,7 +316,6 @@
     ].join('\n');
 
     form.classList.add('hidden');
-    $('#join-banner').classList.remove('show');
     const s = $('#success');
     s.classList.remove('hidden');
     s.innerHTML = `
@@ -246,17 +327,18 @@
         <div><span>Route</span><span>${esc(b.route_label)}</span></div>
         <div><span>When</span><span>${niceDate(b.travel_date)}, ${niceTime(b.travel_time)}</span></div>
         <div><span>Vehicle</span><span>${esc(v.label)} · ${b.passengers} passenger${b.passengers > 1 ? 's' : ''}</span></div>
-        ${b.carpool_with ? `<div><span>Carpool</span><span>Joining ${esc(b.carpool_with)}</span></div>` : b.carpool ? '<div><span>Carpool</span><span>Open to sharing</span></div>' : ''}
         <div><span>Fare</span><span>${fareText}</span></div>
         <div><span>Status</span><span><span class="badge pending">Pending</span></span></div>
       </div>
-      <p style="font-size:14px;max-width:420px;margin:0 auto 16px">We'll confirm and send your driver's details on WhatsApp. For a faster confirmation, send us your booking now:</p>
+      <p style="font-size:14px;max-width:420px;margin:0 auto 16px">${b.fare_basis === 'fixed'
+        ? "This is a fixed-route fare, so the price won't change. We'll confirm and send your driver's details on WhatsApp."
+        : "The fare shown is an estimate. We'll confirm the exact price, based on demand and availability with our cab partners, along with your driver's details on WhatsApp."}
+        For a faster confirmation, send us your booking now:</p>
       <div class="btn-row" style="justify-content:center">
         <a class="btn btn-wa" href="${waLink(cfg.contactPhone, msg)}" target="_blank" rel="noopener">Send on WhatsApp</a>
         <a class="btn btn-ghost" href="/status?id=${encodeURIComponent(b.id)}">Track booking</a>
       </div>
       <p class="mt"><a href="/" style="font-size:14px">Book another cab</a></p>`;
     $('#book').scrollIntoView({ behavior: 'smooth' });
-    loadRides();
   }
 })();

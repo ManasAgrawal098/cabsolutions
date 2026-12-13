@@ -46,7 +46,7 @@
     const v = cfg.vehicles[b.vehicle];
     const fare = b.final_fare ?? b.est_fare;
     const fareLabel = b.final_fare != null ? 'Fare' : 'Estimated fare';
-    const fareText = fare != null ? rupees(fare) : b.carpool_with ? 'Shared, to be confirmed' : b.fare_basis === 'per_km' ? `₹${cfg.perKmRate}/km` : 'On request';
+    const fareText = bookingFareText(b, cfg);
     const stepIdx = STEPS.indexOf(b.status);
 
     result.classList.remove('hidden');
@@ -62,7 +62,7 @@
         <div class="timeline">
           ${['Requested', 'Confirmed', 'Completed'].map((t, i) => `<div class="t ${i <= stepIdx ? 'done' : ''}">${t}</div>`).join('')}
         </div>` : '<div style="height:12px"></div>'}
-      <p style="margin:0 0 16px">${STATUS_TEXT[b.status]}${b.status === 'cancelled' && b.cancelled_by === 'team' ? ' Please message us on WhatsApp if you have questions.' : ''}</p>
+      <p style="margin:0 0 16px">${STATUS_TEXT[b.status]}${b.status === 'cancelled' && b.cancelled_by === 'team' ? ' Please message us on WhatsApp if you have questions.' : ''}${b.status === 'pending' && b.fare_basis !== 'fixed' && b.final_fare == null ? " The fare shown is an estimate: we'll confirm the exact price on WhatsApp, based on demand and availability with our cab partners." : ''}</p>
 
       ${b.driver_name || b.driver_phone ? `
         <div class="driver">
@@ -81,17 +81,9 @@
         <div><span>Pickup</span><span>${esc(b.pickup || '')}</span></div>
         <div><span>When</span><span>${niceDate(b.travel_date, { weekday: 'long', day: 'numeric', month: 'long' })}, ${niceTime(b.travel_time)}</span></div>
         <div><span>Vehicle</span><span>${esc(v.label)} · ${b.passengers} passenger${b.passengers > 1 ? 's' : ''}</span></div>
-        ${b.carpool_with ? `<div><span>Carpool</span><span>Sharing ride ${esc(b.carpool_with)}</span></div>` : b.carpool ? '<div><span>Carpool</span><span>Open to sharing</span></div>' : ''}
         <div><span>${fareLabel}</span><span>${fareText}</span></div>
-        <div><span>Payment</span><span>After the ride, cash or UPI</span></div>
       </div>
 
-      ${b.payment ? `
-        <div class="card pad" style="background:var(--ok-soft);border-color:#bfe3cd;box-shadow:none;margin-bottom:16px">
-          <b>Pay ${rupees(b.payment.amount)} by UPI</b>
-          <div class="muted" style="font-size:14px;margin:4px 0 12px">UPI ID: ${esc(b.payment.upiId)} (or scan the QR your driver shows you)</div>
-          <a class="btn btn-primary" href="${esc(b.payment.link)}">Pay with a UPI app</a>
-        </div>` : ''}
 
       <div class="btn-row">
         <a class="btn btn-wa" href="${waLink(cfg.contactPhone, `Hi! About my cab booking ${b.id} (${b.route_label}, ${niceDate(b.travel_date)} ${niceTime(b.travel_time)}):`)}" target="_blank" rel="noopener">Message us</a>

@@ -32,6 +32,21 @@ async function api(path, options = {}) {
   return data;
 }
 
+// "₹11/km Sedan · ₹12/km Ertiga"
+function perKmSummary(cfg) {
+  return Object.entries(cfg.perKmRates).map(([v, r]) => `₹${r}/km ${cfg.vehicles[v]?.label || v}`).join(' · ');
+}
+const tollsText = (cfg) => (cfg.tollsExtra ? ' + tolls' : '');
+
+// Fare to show for a saved booking
+function bookingFareText(b, cfg) {
+  const fare = b.final_fare ?? b.est_fare;
+  if (b.fare_basis === 'per_km') {
+    return fare != null ? `${rupees(fare)}${tollsText(cfg)}` : `₹${cfg.perKmRates[b.vehicle]}/km${tollsText(cfg)}`;
+  }
+  return fare != null ? rupees(fare) : 'On request';
+}
+
 let _config;
 function getConfig() {
   if (!_config) _config = api('/api/config');

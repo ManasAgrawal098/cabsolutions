@@ -4,10 +4,12 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Students' Connect Cabs – Cab booking for BITS Pilani</title>
-  <meta name="description" content="Book a cab from BITS Pilani to Delhi Airport, Gurugram, Jaipur, Loharu, Chirawa and more. Up to 25% cheaper, verified drivers, carpool option, pay by cash or UPI.">
-  <meta name="theme-color" content="#1f3a5f">
+  <meta name="description" content="Book a cab from BITS Pilani to Delhi Airport, Gurugram, Jaipur, Loharu, Chirawa and more. Up to 25% cheaper, verified drivers.">
+  <meta name="theme-color" content="#1d4f6e">
   <link rel="icon" href="/favicon.png">
   <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Poppins:wght@600;700&display=swap">
   <link rel="stylesheet" href="/styles.css">
 </head>
 <body>
@@ -17,7 +19,6 @@
       <nav class="nav">
         <a href="#book" class="active">Book</a>
         <a href="#fares" class="hide-sm">Fares</a>
-        <a href="#carpools" class="hide-sm">Carpools</a>
         <a href="/status">My booking</a>
       </nav>
     </div>
@@ -30,8 +31,6 @@
       <div class="pills">
         <span class="pill"><b>Up to 25%</b> cheaper than other vendors</span>
         <span class="pill">Verified drivers</span>
-        <span class="pill">Carpool &amp; split the fare</span>
-        <span class="pill">Pay cash or UPI</span>
       </div>
     </div>
   </section>
@@ -42,10 +41,6 @@
       <div class="card pad" id="form-card">
         <div class="form-title"><h2>Book a cab</h2><span class="muted" style="font-size:13px">Takes about a minute</span></div>
 
-        <div class="join-banner" id="join-banner">
-          <span id="join-text">Joining a carpool</span>
-          <button type="button" class="btn btn-ghost btn-sm" id="join-cancel">Book my own cab</button>
-        </div>
 
         <form id="booking-form" novalidate>
           <div class="step">1 · Trip</div>
@@ -55,9 +50,18 @@
             </label>
             <div class="full hidden" id="other-fields">
               <div class="fields">
-                <label class="f">Pickup location<input name="pickup" id="pickup" placeholder="e.g. BITS Pilani main gate"></label>
-                <label class="f">Drop location<input name="dropoff" id="dropoff" placeholder="e.g. Hisar bus stand"></label>
-                <label class="f full">Approx. distance in km <span class="hint">(optional, for an estimate)</span><input name="distanceKm" id="distanceKm" type="number" min="1" max="2000" inputmode="numeric" placeholder="e.g. 95"></label>
+                <div class="f ac">
+                  <label class="f" for="pickup">Pickup location</label>
+                  <input name="pickup" id="pickup" autocomplete="off" placeholder="e.g. BITS Pilani" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="pickup-list">
+                  <ul class="ac-list" id="pickup-list" role="listbox"></ul>
+                </div>
+                <div class="f ac">
+                  <label class="f" for="dropoff">Drop location</label>
+                  <input name="dropoff" id="dropoff" autocomplete="off" placeholder="Start typing, e.g. Hisar" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="dropoff-list">
+                  <ul class="ac-list" id="dropoff-list" role="listbox"></ul>
+                </div>
+                <div class="full estimate hidden" id="estimate" aria-live="polite"></div>
+                <label class="f full hidden" id="km-wrap">Approx. distance in km <span class="hint">(we'll confirm the exact fare)</span><input name="distanceKm" id="distanceKm" type="number" min="1" max="2000" inputmode="numeric" placeholder="e.g. 95"></label>
               </div>
             </div>
             <label class="f">Date<input name="travelDate" id="travelDate" type="date" required></label>
@@ -72,10 +76,6 @@
           <div class="fields mt">
             <label class="f">Passengers<input name="passengers" id="passengers" type="number" min="1" max="6" value="1" required inputmode="numeric"></label>
           </div>
-          <label class="check mt" id="carpool-wrap">
-            <input type="checkbox" name="carpool" id="carpool">
-            <div><b>I'm open to carpooling</b><span>Other BITSians going the same way can join your cab and you split the fare.</span></div>
-          </label>
 
           <div class="step">3 · Your details</div>
           <div class="fields">
@@ -96,7 +96,7 @@
             <button class="btn btn-primary" type="submit" id="submit-btn">Request booking</button>
           </div>
           <div class="alert err" id="form-error" role="alert"></div>
-          <p class="muted" style="font-size:12px;margin:12px 0 0">Our team confirms every booking and shares driver details on WhatsApp. You pay after the ride, by cash or UPI.</p>
+          <p class="muted" style="font-size:12px;margin:12px 0 0">Our team confirms every booking on WhatsApp and shares your driver and payment details there.</p>
         </form>
 
         <div id="success" class="success hidden"></div>
@@ -105,38 +105,30 @@
       <!-- Fares -->
       <aside id="fares">
         <div class="card pad">
-          <h2 style="margin:0 0 4px;color:var(--navy);font-size:20px">Fixed fares</h2>
-          <p class="muted" style="margin:0 0 12px;font-size:14px">Per cab, no hidden charges.</p>
+          <h2 style="margin:0 0 4px;color:var(--navy);font-size:20px">Fares</h2>
+          <p class="muted" style="margin:0 0 12px;font-size:14px">Per cab. Prices for the routes listed are fixed.</p>
           <table class="fares" id="fares-table">
             <thead><tr><th>Route</th><th class="num">Sedan</th><th class="num">Ertiga</th></tr></thead>
             <tbody></tbody>
+            <tfoot><tr class="perkm-row"><td>Any other destination<small id="perkm-sub">per km, plus tolls</small></td><td class="num" id="perkm-sedan">₹11/km</td><td class="num" id="perkm-ertiga">₹12/km</td></tr></tfoot>
           </table>
-          <div class="perkm"><span>Any other destination</span><b id="perkm-rate">₹11 / km</b></div>
+          <p class="price-note"><b>Fixed routes:</b> the price above is final.<br><b>Other destinations:</b> you see an estimate first. We confirm the exact price on WhatsApp after your booking request, based on demand and availability with our cab partners.</p>
           <div class="features">
             <div class="feature"><div class="ic">🛡️</div><div><b>Verified drivers and vehicles</b><span>Safety and punctuality come first.</span></div></div>
-            <div class="feature"><div class="ic">🤝</div><div><b>Carpool option</b><span>Share with fellow students and split the fare.</span></div></div>
-            <div class="feature"><div class="ic">💳</div><div><b>Pay after the ride</b><span>Cash or UPI, whichever suits you.</span></div></div>
           </div>
         </div>
       </aside>
     </div>
 
-    <!-- Carpools -->
-    <section class="section" id="carpools">
-      <h2>Open carpools</h2>
-      <p class="sub">These students are happy to share their cab. Join one and split the fare.</p>
-      <div class="rides" id="rides"><div class="empty">Loading…</div></div>
-    </section>
 
     <!-- How it works -->
-    <section class="section" style="padding-top:0">
+    <section class="section">
       <h2>How it works</h2>
       <p class="sub">From request to drop-off.</p>
       <div class="how">
         <div class="card"><div class="n">1</div><b>Request</b><span>Pick your route, time and vehicle. You get a booking ID instantly.</span></div>
-        <div class="card"><div class="n">2</div><b>Confirmation</b><span>We confirm and share the driver's name, number and car on WhatsApp.</span></div>
+        <div class="card"><div class="n">2</div><b>Confirmation</b><span>We confirm on WhatsApp and share the driver's details and how to pay.</span></div>
         <div class="card"><div class="n">3</div><b>Ride</b><span>Your cab arrives at the pickup point on time.</span></div>
-        <div class="card"><div class="n">4</div><b>Pay</b><span>Pay after the ride by cash or UPI QR.</span></div>
       </div>
     </section>
   </main>

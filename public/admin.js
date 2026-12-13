@@ -1,5 +1,6 @@
 (async function () {
-  const cfg = await getConfig().catch(() => null);
+  let cfg = null;
+  getConfig().then((c) => { cfg = c; }).catch(() => {});
   let password = null;
   try { password = sessionStorage.getItem('sc_admin'); } catch { /* ignore */ }
   let bookings = [];
@@ -58,9 +59,6 @@
     }
   }
 
-  function joinersOf(id) {
-    return bookings.filter((b) => b.carpool_with === id && b.status !== 'cancelled');
-  }
 
   function confirmMessage(b, form) {
     const v = cfg?.vehicles[b.vehicle]?.label || b.vehicle;
@@ -72,7 +70,7 @@
       `Pickup: ${b.pickup || ''}`,
       `${v}${form.vehicle_number.value ? ` (${form.vehicle_number.value.toUpperCase()})` : ''}`,
       form.driver_name.value ? `Driver: ${form.driver_name.value}${form.driver_phone.value ? `, ${form.driver_phone.value}` : ''}` : '',
-      fare ? `Fare: ₹${fare} (pay after the ride, cash or UPI)` : '',
+      fare ? `Fare: ₹${fare}${b.fare_basis === 'per_km' && cfg?.tollsExtra ? ' + tolls' : ''}` : '',
       `Track it here: ${location.origin}/status?id=${b.id}`,
       `– Students' Connect`,
     ].filter(Boolean).join('\n');
@@ -87,7 +85,6 @@
     }
     list.innerHTML = bookings.map((b) => {
       const v = cfg?.vehicles[b.vehicle]?.label || b.vehicle;
-      const joiners = joinersOf(b.id);
       const isToday = b.travel_date === todayStr;
       return `
       <div class="card bk ${openIds.has(b.id) ? 'open' : ''}" data-id="${b.id}">
@@ -95,9 +92,7 @@
           <div class="bk-date">${niceDate(b.travel_date, { day: 'numeric', month: 'short' })}${isToday ? ' · Today' : ''}<small>${niceTime(b.travel_time)}</small></div>
           <div class="bk-main"><b>${esc(b.route_label)}</b><span>${esc(b.name)} · ${esc(b.phone)} · ${esc(v)} · ${b.passengers} pax · ${esc(b.id)}</span></div>
           <div class="bk-tags">
-            ${b.carpool_with ? `<span class="tag car">Joins ${esc(b.carpool_with)}</span>` : ''}
-            ${b.carpool && !b.carpool_with ? `<span class="tag car">Carpool${joiners.length ? ` +${joiners.length}` : ''}</span>` : ''}
-            <span class="tag">${b.final_fare != null ? rupees(b.final_fare) : b.est_fare != null ? `~${rupees(b.est_fare)}` : b.carpool_with ? 'Share TBD' : 'Fare TBD'}</span>
+            <span class="tag">${b.final_fare != null ? rupees(b.final_fare) : b.est_fare != null ? `~${rupees(b.est_fare)}` : 'Fare TBD'}${b.fare_basis === 'per_km' && cfg?.tollsExtra ? ' + tolls' : ''}</span>
             <span class="badge ${b.status}">${b.status}</span>
           </div>
         </div>
@@ -109,9 +104,8 @@
             <div><span>Email</span>${esc(b.email || '–')}</div>
             <div><span>Pickup</span>${esc(b.pickup || '–')}</div>
             <div><span>Drop</span>${esc(b.dropoff || '–')}</div>
-            ${b.distance_km ? `<div><span>Distance given</span>${b.distance_km} km</div>` : ''}
+            ${b.distance_km ? `<div><span>Road distance</span>${b.distance_km} km</div>` : ''}
             <div><span>Booked at</span>${new Date(b.created_at).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })}</div>
-            ${joiners.length ? `<div><span>Carpool joiners</span>${joiners.map((j) => `${esc(j.name)} (${j.passengers}) ${esc(j.id)}`).join(', ')}</div>` : ''}
             ${b.cancelled_by ? `<div><span>Cancelled by</span>${esc(b.cancelled_by)}</div>` : ''}
             ${b.notes ? `<div style="grid-column:1/-1"><span>Student notes</span>${esc(b.notes).replace(/\n/g, '<br>')}</div>` : ''}
           </div>
@@ -183,7 +177,7 @@
   $('#reload').addEventListener('click', () => load());
 
   $('#export').addEventListener('click', () => {
-    const cols = ['id', 'status', 'travel_date', 'travel_time', 'route_label', 'pickup', 'dropoff', 'vehicle', 'passengers', 'name', 'bits_id', 'phone', 'email', 'carpool', 'carpool_with', 'est_fare', 'final_fare', 'driver_name', 'driver_phone', 'vehicle_number', 'notes', 'admin_note', 'created_at'];
+    const cols = ['id', 'status', 'travel_date', 'travel_time', 'route_label', 'pickup', 'dropoff', 'vehicle', 'passengers', 'name', 'bits_id', 'phone', 'email', 'est_fare', 'final_fare', 'driver_name', 'driver_phone', 'vehicle_number', 'notes', 'admin_note', 'created_at'];
     const csvCell = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
     const csv = [cols.join(','), ...bookings.map((b) => cols.map((c) => csvCell(b[c])).join(','))].join('\n');
     const a = document.createElement('a');
