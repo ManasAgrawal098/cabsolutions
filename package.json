@@ -1,0 +1,16 @@
+{
+  "name": "students-connect-cabs",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Cab booking website for BITS Pilani students, run by Students' Connect",
+  "scripts": {
+    "dev": "node dev-server.js"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "pg": "^8.13.0"
+  }
+}
