@@ -10,6 +10,7 @@ export default handler(async (req, res) => {
     tagline: SETTINGS.tagline,
     contactName: SETTINGS.contactName,
     contactPhone: SETTINGS.contactPhone,
+    contacts: SETTINGS.contacts,
     whatsappGroup: SETTINGS.whatsappGroup,
     perKmRates: SETTINGS.perKmRates,
     tollsExtra: SETTINGS.tollsExtra,

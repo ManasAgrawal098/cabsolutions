@@ -80,7 +80,7 @@ Vercel → project → **Settings → Domains** → add your domain (for example
 
 ## Changing fares or contact details
 
-Everything lives in **`lib/settings.js`**: the fares per route, the ₹/km rate, the WhatsApp number and group link, and passenger limits.
+Everything lives in **`lib/settings.js`**: the fares per route, the ₹/km rates, the WhatsApp number and group link, the footer contacts (`contacts`), and passenger limits.
 
 To change it, open the file on GitHub → click the ✏️ pencil → edit → **Commit changes**. Vercel redeploys automatically in about 30 seconds.
 

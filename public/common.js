@@ -66,7 +66,11 @@ const store = {
 // Fill footer / contact bits present on every page
 getConfig().then((c) => {
   $$('[data-wa-group]').forEach((a) => (a.href = c.whatsappGroup));
-  $$('[data-wa-contact]').forEach((a) => (a.href = `https://wa.me/${c.contactPhone}`));
-  $$('[data-contact-name]').forEach((el) => (el.textContent = c.contactName));
-  $$('[data-contact-phone]').forEach((el) => (el.textContent = `+${c.contactPhone.slice(0, 2)} ${c.contactPhone.slice(2, 7)} ${c.contactPhone.slice(7)}`));
+  const fmtPhone = (p) => `+${p.slice(0, 2)} ${p.slice(2, 7)} ${p.slice(7)}`;
+  const people = c.contacts?.length ? c.contacts : [{ name: c.contactName, phone: c.contactPhone }];
+  $$('[data-contacts]').forEach((el) => {
+    el.innerHTML = people
+      .map((p) => `${esc(p.name)}: <a href="https://wa.me/${esc(p.phone)}" target="_blank" rel="noopener">${fmtPhone(p.phone)}</a>`)
+      .join(' or ');
+  });
 }).catch(() => {});
