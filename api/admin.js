@@ -40,7 +40,14 @@ export default handler(async (req, res) => {
        FROM bookings`,
       [todayIST()]
     );
-    return res.status(200).json({ bookings: rows.map(serialise), counts: counts[0], today: todayIST() });
+    // Upcoming uncancelled rides, for the per-day summary and vendor messages
+    const upcoming = await query(
+      `SELECT id, travel_date, travel_time, vehicle, pickup, dropoff, passengers, status
+       FROM bookings WHERE travel_date >= $1 AND status IN ('pending','confirmed')
+       ORDER BY travel_date ASC, travel_time ASC LIMIT 2000`,
+      [todayIST()]
+    );
+    return res.status(200).json({ bookings: rows.map(serialise), upcoming: upcoming.map(serialise), counts: counts[0], today: todayIST() });
   }
 
   if (req.method === 'PATCH') {

@@ -47,6 +47,13 @@
         <div class="card stat"><div class="k">Completed</div><div class="v" id="s-completed">–</div></div>
       </div>
 
+      <section class="days-wrap">
+        <h2 class="days-title">Rides by day</h2>
+        <p class="muted days-sub">Rides waiting for confirmation on each day. One tap writes the message for your vendor.</p>
+        <div class="days" id="days"></div>
+      </section>
+
+      <h2 class="days-title" style="margin-top:22px">All bookings</h2>
       <form class="card filters" id="filters">
         <label>Search<input name="q" placeholder="ID, name, phone, route"></label>
         <label>Status
@@ -64,10 +71,7 @@
       </form>
 
       <div class="alert err" id="dash-error"></div>
-      <div class="list-top">
-        <label class="sel-all"><input type="checkbox" id="select-all"> Select all shown</label>
-        <p class="muted" id="count"></p>
-      </div>
+      <p class="muted" id="count" style="font-size:13px;margin:0 0 8px"></p>
       <div class="blist" id="list"></div>
     </div>
   </main>
@@ -76,11 +80,11 @@
     <div class="wrap">
       <div class="card pad vb">
         <div class="vb-top">
-          <b id="sel-count">0 rides selected</b>
+          <b id="sel-count"></b>
           <div class="btn-row">
             <button class="btn btn-navy btn-sm" id="vb-copy" type="button">Copy</button>
             <a class="btn btn-wa btn-sm" id="vb-wa" href="#" target="_blank" rel="noopener">Send on WhatsApp</a>
-            <button class="btn btn-ghost btn-sm" id="vb-clear" type="button">Clear</button>
+            <button class="btn btn-ghost btn-sm" id="vb-clear" type="button">Close</button>
           </div>
         </div>
         <label class="vb-label" for="vb-text">Message for the vendor <span>(you can edit it before sending)</span></label>

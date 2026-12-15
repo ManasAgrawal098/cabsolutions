@@ -343,25 +343,25 @@ textarea { resize: vertical; min-height: 70px; }
 .estimate.loading { background: #eef6fa; border-color: var(--line); color: var(--muted); }
 .estimate.err { background: var(--bad-soft); border-color: #f3c9c4; color: var(--bad); font-weight: 600; }
 
-/* Admin: ride selection + vendor message */
+/* Admin: rides by day + vendor message */
 .stat-main { background: var(--navy); border-color: var(--navy); }
 .stat-main .k { color: var(--sky-soft); }
 .stat-main .v { color: #fff; }
-.list-top { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin: 0 0 8px; }
-.list-top p { margin: 0; font-size: 13px; }
-.sel-all { display: inline-flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 700; cursor: pointer; }
-.sel-all input, .bk-pick input { width: 20px; height: 20px; margin: 0; accent-color: var(--navy); flex: none; }
-.bk-head { grid-template-columns: 28px 110px 1fr auto; }
-.bk-pick { display: grid; place-items: center; align-self: stretch; cursor: pointer; }
-.bk.picked { border-color: var(--sky); box-shadow: 0 0 0 2px var(--sky-soft), var(--shadow); }
-@media (max-width: 640px) {
-  .bk-head { grid-template-columns: 28px 1fr; }
-  .bk-head > :not(.bk-pick) { grid-column: 2; }
-  .bk-pick { grid-row: 1 / span 3; align-self: start; padding-top: 2px; }
-}
+.days-title { font-size: 18px; margin: 0 0 2px; color: var(--navy); }
+.days-sub { font-size: 13px; margin: 0 0 10px; }
+.days { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 230px), 1fr)); gap: 12px; }
+.day { padding: 16px; display: flex; flex-direction: column; gap: 6px; }
+.day.today { border-color: var(--sky); }
+.day-date { font-weight: 800; color: var(--navy); font-size: 16px; }
+.day-date small { font-weight: 700; color: var(--sky); margin-left: 6px; font-size: 12px; }
+.day-need { font-size: 30px; font-weight: 800; color: var(--ink); line-height: 1.1; }
+.day-need span { font-size: 14px; font-weight: 600; color: var(--muted); }
+.day-other { font-size: 13px; color: var(--muted); }
+.day .btn { margin-top: 6px; width: 100%; }
+.day.done .day-need { color: var(--ok); font-size: 18px; }
 .vendor-bar { position: sticky; bottom: 0; z-index: 25; padding: 0 0 12px; }
 .vendor-bar .vb { box-shadow: 0 -4px 30px rgba(18, 52, 73, 0.18); border-color: var(--sky); }
 .vb-top { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 10px; }
 .vb-label { font-size: 12px; font-weight: 700; color: var(--muted); }
 .vb-label span { font-weight: 500; }
-#vb-text { font-size: 14px; line-height: 1.5; min-height: 90px; max-height: 40vh; }
+#vb-text { font-size: 14px; line-height: 1.5; min-height: 110px; max-height: 45vh; }
