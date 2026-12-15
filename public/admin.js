@@ -9,6 +9,7 @@
   let upcoming = [];   // upcoming uncancelled rides, for the per-day view
   let vendorDay = null; // date whose vendor message is open
   let blocked = [];     // days with bookings stopped
+  let cancelledCount = 0;
 
   const filters = $('#filters');
 
@@ -53,6 +54,8 @@
       $('#s-today').textContent = data.counts.today;
       $('#s-upcoming').textContent = data.counts.upcoming;
       $('#s-completed').textContent = data.counts.completed;
+      cancelledCount = data.counts.cancelled || 0;
+      resetClearButton();
       showDash(true);
       loadBlocked();
       renderDays();
@@ -130,6 +133,7 @@
             <div class="full btn-row" style="align-items:center">
               <button class="btn btn-navy btn-sm" type="submit">Save</button>
               <a class="btn btn-wa btn-sm" data-wa target="_blank" rel="noopener" href="#">WhatsApp confirmation</a>
+              ${b.status !== 'cancelled' ? '<button class="btn btn-danger btn-sm" type="button" data-cancel>Cancel ride</button>' : ''}
               <span class="muted" data-saved style="font-size:13px"></span>
             </div>
           </form>
@@ -263,6 +267,18 @@
       if (card.classList.contains('open')) openIds.add(card.dataset.id);
       else openIds.delete(card.dataset.id);
     }
+    const cancelBtn = e.target.closest('[data-cancel]');
+    if (cancelBtn) {
+      // First tap asks, second tap cancels
+      if (!cancelBtn.dataset.armed) {
+        cancelBtn.dataset.armed = '1';
+        cancelBtn.textContent = 'Tap again to cancel';
+        setTimeout(() => { if (cancelBtn.isConnected) { delete cancelBtn.dataset.armed; cancelBtn.textContent = 'Cancel ride'; } }, 4000);
+        return;
+      }
+      cancelRide(card.dataset.id, cancelBtn);
+      return;
+    }
     const wa = e.target.closest('[data-wa]');
     if (wa) {
       const b = bookings.find((x) => x.id === card.dataset.id);
@@ -293,6 +309,51 @@
       saved.textContent = err.message;
       btn.disabled = false;
     }
+  });
+
+  async function cancelRide(id, btn) {
+    const b = bookings.find((x) => x.id === id);
+    btn.disabled = true;
+    btn.textContent = 'Cancelling…';
+    try {
+      await adminApi('/api/admin', {
+        method: 'PATCH',
+        body: JSON.stringify({
+          id, status: 'cancelled', final_fare: b.final_fare ?? '', driver_name: b.driver_name || '',
+          driver_phone: b.driver_phone || '', vehicle_number: b.vehicle_number || '', admin_note: b.admin_note || '',
+        }),
+      });
+      await load();
+    } catch (err) {
+      btn.disabled = false;
+      btn.textContent = err.message;
+    }
+  }
+
+  // ── Clear cancelled rides from this page ──
+  function resetClearButton() {
+    const btn = $('#clear-cancelled');
+    delete btn.dataset.armed;
+    btn.disabled = cancelledCount === 0;
+    btn.textContent = cancelledCount ? `Clear cancelled (${cancelledCount})` : 'Clear cancelled';
+  }
+  $('#clear-cancelled').addEventListener('click', async (e) => {
+    const btn = e.currentTarget;
+    if (!btn.dataset.armed) {
+      btn.dataset.armed = '1';
+      btn.textContent = `Remove ${cancelledCount} cancelled? Tap to confirm`;
+      setTimeout(() => { if (btn.dataset.armed) resetClearButton(); }, 4000);
+      return;
+    }
+    btn.disabled = true;
+    btn.textContent = 'Clearing…';
+    try {
+      await adminApi('/api/admin', { method: 'POST', body: JSON.stringify({ action: 'clear_cancelled' }) });
+    } catch (err) {
+      $('#dash-error').textContent = err.message;
+      $('#dash-error').classList.add('show');
+    }
+    await load();
   });
 
   let t;

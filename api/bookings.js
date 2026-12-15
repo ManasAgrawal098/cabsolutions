@@ -67,6 +67,12 @@ export default handler(async (req, res) => {
   }
   if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(travelTime)) throw new HttpError(400, 'Please choose a pickup time.');
 
+  // At least minNoticeHours between now and pickup (times are India time)
+  const pickupAt = Date.parse(`${travelDate}T${travelTime}:00+05:30`);
+  if (SETTINGS.minNoticeHours && pickupAt < Date.now() + SETTINGS.minNoticeHours * 3600e3) {
+    throw new HttpError(400, `Bookings need at least ${SETTINGS.minNoticeHours} hours' notice. Please pick a later pickup time.`);
+  }
+
   const stopped = await query('SELECT reason FROM blocked_dates WHERE travel_date = $1', [travelDate]);
   if (stopped.length) {
     throw new HttpError(400, `Sorry, bookings are closed for this day.${stopped[0].reason ? ` ${stopped[0].reason}` : ''} Please pick another date or message us on WhatsApp.`);

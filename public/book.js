@@ -46,6 +46,30 @@
   dateInput.min = cfg.minDate;
   dateInput.max = cfg.maxDate;
 
+  // Pickup must be at least N hours from now (India time)
+  const noticeHours = cfg.minNoticeHours || 0;
+  const istParts = (ms) => {
+    const p = Object.fromEntries(new Intl.DateTimeFormat('en-GB', {
+      timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false,
+    }).formatToParts(new Date(ms)).map((x) => [x.type, x.value]));
+    return { date: `${p.year}-${p.month}-${p.day}`, time: `${p.hour === '24' ? '00' : p.hour}:${p.minute}` };
+  };
+  const earliest = () => istParts(Date.now() + noticeHours * 3600e3);
+  function tooSoonMessage(date, time) {
+    if (!noticeHours || !date) return '';
+    const e = earliest();
+    if (date > e.date || (date === e.date && (!time || time >= e.time))) return '';
+    return `Bookings need at least ${noticeHours} hours' notice. The earliest pickup you can book now is ${niceDate(e.date)}, ${niceTime(e.time)}.`;
+  }
+  function showEarliest() {
+    if (!noticeHours) return;
+    const e = earliest();
+    if (dateInput.min < e.date) dateInput.min = e.date;
+    $('#time-hint').textContent = `Earliest pickup: ${niceDate(e.date)}, ${niceTime(e.time)} (${noticeHours} hours from now)`;
+  }
+  showEarliest();
+  setInterval(showEarliest, 60_000);
+
   // Days the team has closed for new bookings
   const closedDays = new Map((cfg.blockedDates || []).map((x) => [x.travel_date, x.reason]));
   function closedMessage(date) {
@@ -53,8 +77,14 @@
     const reason = closedDays.get(date);
     return `Sorry, bookings are closed for ${niceDate(date, { weekday: 'long', day: 'numeric', month: 'long' })}.${reason ? ` ${reason}` : ''} Please pick another date or message us on WhatsApp.`;
   }
+  const checkWhen = () => {
+    const msg = closedMessage(dateInput.value) || tooSoonMessage(dateInput.value, $('#travelTime').value);
+    errBox.textContent = msg;
+    errBox.classList.toggle('show', Boolean(msg));
+  };
+  $('#travelTime').addEventListener('change', checkWhen);
   dateInput.addEventListener('change', () => {
-    const msg = closedMessage(dateInput.value);
+    const msg = closedMessage(dateInput.value) || tooSoonMessage(dateInput.value, $('#travelTime').value);
     errBox.textContent = msg;
     errBox.classList.toggle('show', Boolean(msg));
   });
@@ -94,12 +124,17 @@
     if (est.state === 'err') { box.classList.add('err'); box.textContent = est.error; return; }
     const d = est.data;
     box.innerHTML = `
-      <div class="e-route"><span class="muted" style="font-size:12px;font-weight:700">BY ROAD</span>
-        <b>${esc($('#pickup').value.split(',')[0])} → ${esc($('#dropoff').value.split(',')[0])}</b></div>
-      <div class="e-stats">
-        <div><span>Distance</span><b>${d.km} km</b></div>
-        ${d.minutes ? `<div><span>Drive time</span><b>${fmtDuration(d.minutes)}</b></div>` : ''}
-        <div><span>Approx. fare (${esc(cfg.vehicles[vehicle()].label)})</span><b>${rupees(d.fares[vehicle()])}${cfg.tollsExtra ? '<small style="font-size:12px;font-weight:700"> + tolls</small>' : ''}</b></div>
+      <div class="e-route">
+        <span class="e-kicker">BY ROAD</span>
+        <b>${esc($('#pickup').value.split(',')[0])} → ${esc($('#dropoff').value.split(',')[0])}</b>
+        <div class="e-stats">
+          <div><span>Distance</span><b>${d.km} km</b></div>
+          ${d.minutes ? `<div><span>Drive time</span><b>${fmtDuration(d.minutes)}</b></div>` : ''}
+        </div>
+      </div>
+      <div class="e-price">
+        <span>Approx. fare · ${esc(cfg.vehicles[vehicle()].label)}</span>
+        <b>${rupees(d.fares[vehicle()])}${cfg.tollsExtra ? '<small> + tolls</small>' : ''}</b>
       </div>
       <p class="e-note">This is an estimate. We'll confirm the exact price on WhatsApp after you request, based on demand and availability with our cab partners.</p>`;
   }
@@ -271,6 +306,7 @@
     if (!f.travelDate.value) return fail('Please choose a date.', f.travelDate);
     if (closedMessage(f.travelDate.value)) return fail(closedMessage(f.travelDate.value), f.travelDate);
     if (!f.travelTime.value) return fail('Please choose a pickup time.', f.travelTime);
+    if (tooSoonMessage(f.travelDate.value, f.travelTime.value)) return fail(tooSoonMessage(f.travelDate.value, f.travelTime.value), f.travelTime);
     if (f.name.value.trim().length < 2) return fail('Please enter your name.', f.name);
     if (f.phone.value.replace(/\D/g, '').length < 10) return fail('Please enter your 10-digit WhatsApp number.', f.phone);
 

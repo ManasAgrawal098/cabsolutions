@@ -3,7 +3,8 @@ import { handler, HttpError, getBody, clean, checkAdmin, serialise, todayIST } f
 
 const STATUSES = ['pending', 'confirmed', 'completed', 'cancelled'];
 
-// GET   /api/admin?status=&from=&to=&q=  → list bookings
+// GET   /api/admin?status=&from=&to=&q=  → list bookings (cleared ones are hidden)
+// POST  /api/admin {action:'clear_cancelled'} → hide every cancelled booking from this page
 // PATCH /api/admin {id, status, driver_name, driver_phone, vehicle_number, final_fare, admin_note}
 // Every request needs the header  x-admin-password: <ADMIN_PASSWORD>
 export default handler(async (req, res) => {
@@ -11,7 +12,7 @@ export default handler(async (req, res) => {
 
   if (req.method === 'GET') {
     const q = req.query || {};
-    const where = [];
+    const where = ['cleared = false'];
     const params = [];
     const add = (sql, v) => { params.push(v); where.push(sql.replace('?', `$${params.length}`)); };
 
@@ -26,7 +27,7 @@ export default handler(async (req, res) => {
     }
 
     const rows = await query(
-      `SELECT * FROM bookings ${where.length ? `WHERE ${where.join(' AND ')}` : ''}
+      `SELECT * FROM bookings WHERE ${where.join(' AND ')}
        ORDER BY travel_date ASC, travel_time ASC, created_at ASC LIMIT 500`,
       params
     );
@@ -36,7 +37,8 @@ export default handler(async (req, res) => {
          COUNT(*) FILTER (WHERE status = 'pending')::int AS pending,
          COUNT(*) FILTER (WHERE status = 'confirmed' AND travel_date >= $1)::int AS upcoming,
          COUNT(*) FILTER (WHERE travel_date = $1 AND status IN ('pending','confirmed'))::int AS today,
-         COUNT(*) FILTER (WHERE status = 'completed')::int AS completed
+         COUNT(*) FILTER (WHERE status = 'completed')::int AS completed,
+         COUNT(*) FILTER (WHERE status = 'cancelled' AND cleared = false)::int AS cancelled
        FROM bookings`,
       [todayIST()]
     );
@@ -48,6 +50,17 @@ export default handler(async (req, res) => {
       [todayIST()]
     );
     return res.status(200).json({ bookings: rows.map(serialise), upcoming: upcoming.map(serialise), counts: counts[0], today: todayIST() });
+  }
+
+  if (req.method === 'POST') {
+    const b = getBody(req);
+    if (b.action !== 'clear_cancelled') throw new HttpError(400, 'Unknown action.');
+    // Hidden from the admin page only: students can still see their cancelled booking
+    const rows = await query(
+      `UPDATE bookings SET cleared = true, updated_at = now()
+       WHERE status = 'cancelled' AND cleared = false RETURNING id`
+    );
+    return res.status(200).json({ cleared: rows.length });
   }
 
   if (req.method === 'PATCH') {

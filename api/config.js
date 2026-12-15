@@ -31,5 +31,6 @@ export default handler(async (req, res) => {
     minDate: today,
     maxDate: addDays(today, SETTINGS.maxDaysAhead),
     blockedDates: blocked,
+    minNoticeHours: SETTINGS.minNoticeHours,
   });
 });

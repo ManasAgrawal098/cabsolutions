@@ -332,16 +332,23 @@ textarea { resize: vertical; min-height: 70px; }
 .ac-list .ac-note { cursor: default; color: var(--muted); font-size: 13px; }
 .ac-list .ac-note:hover { background: none; }
 .estimate {
-  display: flex; align-items: center; gap: 14px; flex-wrap: wrap; padding: 14px 16px; border-radius: 12px;
-  background: var(--amber-soft); border: 1px solid #f5c6ae; font-size: 14px;
+  display: grid; grid-template-columns: 1fr auto; gap: 12px 18px; align-items: center; padding: 16px 18px; border-radius: 12px;
+  color: #fff; font-size: 14px;
+  background: repeating-linear-gradient(115deg, rgba(255, 255, 255, .035) 0 1px, transparent 1px 7px), var(--navy);
 }
-.estimate .e-route { flex: 1 1 220px; }
-.estimate .e-route b { display: block; color: var(--navy); font-size: 15px; }
-.estimate .e-stats { display: flex; gap: 18px; }
-.estimate .e-stats div span { display: block; font-size: 12px; color: var(--muted); font-weight: 700; }
-.estimate .e-stats div b { font-size: 17px; color: var(--navy); }
-.estimate.loading { background: #eef6fa; border-color: var(--line); color: var(--muted); }
-.estimate.err { background: var(--bad-soft); border-color: #f3c9c4; color: var(--bad); font-weight: 600; }
+.estimate .e-route b { display: block; color: #fff; font-size: 16px; }
+.estimate .e-route .e-kicker { font-size: 11px; font-weight: 800; letter-spacing: .06em; color: var(--sky); }
+.estimate .e-stats { display: flex; gap: 18px; margin-top: 8px; }
+.estimate .e-stats div span { display: block; font-size: 12px; color: #cfe6f2; font-weight: 700; }
+.estimate .e-stats div b { font-size: 16px; color: #fff; }
+.estimate .e-price { text-align: right; }
+.estimate .e-price span { display: block; font-size: 12px; font-weight: 700; color: #cfe6f2; }
+.estimate .e-price b { display: block; font-size: 30px; line-height: 1.1; font-weight: 800; color: var(--sky); }
+.estimate .e-price small { font-size: 14px; font-weight: 700; color: #fff; }
+.estimate .e-note { grid-column: 1 / -1; font-size: 12.5px; color: #e3f2fa; margin: 0; padding-top: 10px; border-top: 1px solid rgba(255, 255, 255, .15); }
+@media (max-width: 520px) { .estimate { grid-template-columns: 1fr; } .estimate .e-price { text-align: left; } }
+.estimate.loading { display: block; background: #eef6fa; border: 1px solid var(--line); color: var(--muted); }
+.estimate.err { display: block; background: var(--bad-soft); border: 1px solid #f3c9c4; color: var(--bad); font-weight: 600; }
 
 /* Admin: rides by day + vendor message */
 .stat-main { background: var(--navy); border-color: var(--navy); }
@@ -379,3 +386,5 @@ textarea { resize: vertical; min-height: 70px; }
 .stop-item span { font-size: 13px; color: var(--muted); }
 .stop-none { font-size: 13px; color: var(--muted); }
 .day-stopped { display: inline-block; font-size: 11px; font-weight: 800; padding: 3px 8px; border-radius: 6px; background: var(--bad-soft); color: var(--bad); align-self: flex-start; }
+
+.time-hint { display: block; font-size: 12px; font-weight: 600; color: var(--muted); margin-top: 5px; }
