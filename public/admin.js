@@ -8,6 +8,7 @@
   const openIds = new Set();
   let upcoming = [];   // upcoming uncancelled rides, for the per-day view
   let vendorDay = null; // date whose vendor message is open
+  let blocked = [];     // days with bookings stopped
 
   const filters = $('#filters');
 
@@ -53,6 +54,7 @@
       $('#s-upcoming').textContent = data.counts.upcoming;
       $('#s-completed').textContent = data.counts.completed;
       showDash(true);
+      loadBlocked();
       renderDays();
       render();
       return true;
@@ -164,6 +166,7 @@
           <div class="day-date">${dayLabel(d)}${d === todayStr ? '<small>TODAY</small>' : ''}</div>
           <div class="day-need">${need ? `${need} <span>ride${need === 1 ? '' : 's'} need${need === 1 ? 's' : ''} confirmation</span>` : 'All confirmed ✓'}</div>
           <div class="day-other">${confirmed} confirmed</div>
+          ${blocked.some((x) => x.travel_date === d) ? '<span class="day-stopped">Bookings stopped</span>' : ''}
           <button class="btn ${need ? 'btn-navy' : 'btn-ghost'} btn-sm" type="button" data-day="${d}" ${need ? '' : 'disabled'}>Message for vendor</button>
         </div>`;
     }).join('');
@@ -186,6 +189,52 @@
     vendorDay = null;
     $('#vendor-bar').classList.add('hidden');
   }
+
+  // ── Stop bookings for a day ──
+  async function loadBlocked() {
+    try {
+      const data = await adminApi('/api/blocked');
+      blocked = data.blocked;
+      renderBlocked();
+      renderDays();
+    } catch { /* shown on next action */ }
+  }
+
+  function renderBlocked() {
+    $('#stop-date').min = todayStr || '';
+    $('#stop-list').innerHTML = blocked.length
+      ? blocked.map((x) => `
+          <div class="stop-item">
+            <div><b>${esc(niceDate(x.travel_date, { weekday: 'long', day: 'numeric', month: 'long' }))}</b>${x.reason ? `<br><span>${esc(x.reason)}</span>` : ''}</div>
+            <button class="btn btn-ghost btn-sm" type="button" data-resume="${esc(x.travel_date)}">Resume bookings</button>
+          </div>`).join('')
+      : '<div class="stop-none">Bookings are open on every day.</div>';
+  }
+
+  async function changeBlocked(method, body) {
+    $('#stop-error').classList.remove('show');
+    try {
+      const data = await adminApi('/api/blocked', { method, body: JSON.stringify(body) });
+      blocked = data.blocked;
+      renderBlocked();
+      renderDays();
+      return true;
+    } catch (e) {
+      $('#stop-error').textContent = e.message;
+      $('#stop-error').classList.add('show');
+      return false;
+    }
+  }
+
+  $('#stop-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const ok = await changeBlocked('POST', { date: $('#stop-date').value, reason: $('#stop-reason').value });
+    if (ok) e.target.reset();
+  });
+  $('#stop-list').addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-resume]');
+    if (btn) changeBlocked('DELETE', { date: btn.dataset.resume });
+  });
 
   $('#days').addEventListener('click', (e) => {
     const btn = e.target.closest('[data-day]');

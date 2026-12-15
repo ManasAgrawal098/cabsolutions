@@ -53,6 +53,20 @@
         <div class="days" id="days"></div>
       </section>
 
+      <section class="stop-wrap">
+        <h2 class="days-title">Stop bookings for a day</h2>
+        <p class="muted days-sub">Students won't be able to book rides on these days. Bookings already made stay as they are.</p>
+        <div class="card pad stop-card">
+          <form id="stop-form" class="stop-form">
+            <label>Day<input type="date" id="stop-date" required></label>
+            <label>Reason <span>(optional, shown to students)</span><input id="stop-reason" maxlength="160" placeholder="e.g. All cabs are fully booked"></label>
+            <button class="btn btn-navy btn-sm" type="submit">Stop bookings</button>
+          </form>
+          <div class="alert err" id="stop-error"></div>
+          <div class="stop-list" id="stop-list"></div>
+        </div>
+      </section>
+
       <h2 class="days-title" style="margin-top:22px">All bookings</h2>
       <form class="card filters" id="filters">
         <label>Search<input name="q" placeholder="ID, name, phone, route"></label>

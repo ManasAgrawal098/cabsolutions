@@ -365,3 +365,17 @@ textarea { resize: vertical; min-height: 70px; }
 .vb-label { font-size: 12px; font-weight: 700; color: var(--muted); }
 .vb-label span { font-weight: 500; }
 #vb-text { font-size: 14px; line-height: 1.5; min-height: 110px; max-height: 45vh; }
+
+/* Admin: stop bookings for a day */
+.stop-wrap { margin-top: 22px; }
+.stop-form { display: grid; grid-template-columns: 180px 1fr auto; gap: 10px; align-items: end; }
+.stop-form label { font-size: 12px; font-weight: 700; color: var(--muted); }
+.stop-form label span { font-weight: 500; }
+.stop-form input { padding: 9px 10px; font-size: 14px; margin-top: 4px; }
+@media (max-width: 700px) { .stop-form { grid-template-columns: 1fr; } }
+.stop-list { margin-top: 12px; display: grid; gap: 8px; }
+.stop-item { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 10px 12px; border-radius: 10px; background: var(--bad-soft); border: 1px solid #f3c9c4; }
+.stop-item b { color: var(--bad); }
+.stop-item span { font-size: 13px; color: var(--muted); }
+.stop-none { font-size: 13px; color: var(--muted); }
+.day-stopped { display: inline-block; font-size: 11px; font-weight: 800; padding: 3px 8px; border-radius: 6px; background: var(--bad-soft); color: var(--bad); align-self: flex-start; }

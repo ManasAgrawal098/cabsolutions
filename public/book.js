@@ -46,6 +46,19 @@
   dateInput.min = cfg.minDate;
   dateInput.max = cfg.maxDate;
 
+  // Days the team has closed for new bookings
+  const closedDays = new Map((cfg.blockedDates || []).map((x) => [x.travel_date, x.reason]));
+  function closedMessage(date) {
+    if (!closedDays.has(date)) return '';
+    const reason = closedDays.get(date);
+    return `Sorry, bookings are closed for ${niceDate(date, { weekday: 'long', day: 'numeric', month: 'long' })}.${reason ? ` ${reason}` : ''} Please pick another date or message us on WhatsApp.`;
+  }
+  dateInput.addEventListener('change', () => {
+    const msg = closedMessage(dateInput.value);
+    errBox.textContent = msg;
+    errBox.classList.toggle('show', Boolean(msg));
+  });
+
   // Remember details from last time
   const saved = store.get('sc_student');
   if (saved) for (const k of ['name', 'bitsId', 'phone', 'email']) if (saved[k]) form.elements[k].value = saved[k];
@@ -256,6 +269,7 @@
     if (!routeId) return fail('Please choose a route.', routeSel);
     if (isOther && (!f.pickup.value.trim() || !f.dropoff.value.trim())) return fail('Please enter pickup and drop locations.', f.pickup);
     if (!f.travelDate.value) return fail('Please choose a date.', f.travelDate);
+    if (closedMessage(f.travelDate.value)) return fail(closedMessage(f.travelDate.value), f.travelDate);
     if (!f.travelTime.value) return fail('Please choose a pickup time.', f.travelTime);
     if (f.name.value.trim().length < 2) return fail('Please enter your name.', f.name);
     if (f.phone.value.replace(/\D/g, '').length < 10) return fail('Please enter your 10-digit WhatsApp number.', f.phone);
