@@ -6,6 +6,7 @@
   let bookings = [];
   let todayStr = '';
   const openIds = new Set();
+  const selected = new Set(); // ride IDs ticked for the vendor message
 
   const filters = $('#filters');
 
@@ -44,6 +45,7 @@
       const data = await adminApi(`/api/admin?${p}`);
       bookings = data.bookings;
       todayStr = data.today;
+      $('#s-uncancelled').textContent = data.counts.uncancelled;
       $('#s-pending').textContent = data.counts.pending;
       $('#s-today').textContent = data.counts.today;
       $('#s-upcoming').textContent = data.counts.upcoming;
@@ -87,8 +89,9 @@
       const v = cfg?.vehicles[b.vehicle]?.label || b.vehicle;
       const isToday = b.travel_date === todayStr;
       return `
-      <div class="card bk ${openIds.has(b.id) ? 'open' : ''}" data-id="${b.id}">
+      <div class="card bk ${openIds.has(b.id) ? 'open' : ''} ${selected.has(b.id) ? 'picked' : ''}" data-id="${b.id}">
         <div class="bk-head" data-toggle>
+          <label class="bk-pick" title="Select for vendor message"><input type="checkbox" data-pick ${selected.has(b.id) ? 'checked' : ''} aria-label="Select ride ${esc(b.id)}"></label>
           <div class="bk-date">${niceDate(b.travel_date, { day: 'numeric', month: 'short' })}${isToday ? ' · Today' : ''}<small>${niceTime(b.travel_time)}</small></div>
           <div class="bk-main"><b>${esc(b.route_label)}</b><span>${esc(b.name)} · ${esc(b.phone)} · ${esc(v)} · ${b.passengers} pax · ${esc(b.id)}</span></div>
           <div class="bk-tags">
@@ -129,11 +132,76 @@
         </div>
       </div>`;
     }).join('');
+    syncSelectAll();
   }
+
+  // ── Vendor message ──
+  // One line per ride: "at 5:30 AM, Sedan from Pilani to Delhi Airport (IGI)."
+  function vendorLine(b) {
+    const v = cfg?.vehicles[b.vehicle]?.label || b.vehicle;
+    return `at ${niceTime(b.travel_time)}, ${v} from ${b.pickup || ''} to ${b.dropoff || ''}.`;
+  }
+
+  function vendorText() {
+    const rides = bookings.filter((b) => selected.has(b.id));
+    const dates = [...new Set(rides.map((b) => b.travel_date))];
+    if (dates.length <= 1) return rides.map(vendorLine).join('\n');
+    // Rides on different days: add the date above each day's rides
+    return dates
+      .map((d) => `${niceDate(d, { weekday: 'short', day: 'numeric', month: 'short' })}\n${rides.filter((b) => b.travel_date === d).map(vendorLine).join('\n')}`)
+      .join('\n\n');
+  }
+
+  function syncSelectAll() {
+    for (const id of [...selected]) if (!bookings.some((b) => b.id === id)) selected.delete(id);
+    const pickable = bookings.filter((b) => b.status !== 'cancelled');
+    const box = $('#select-all');
+    box.checked = pickable.length > 0 && pickable.every((b) => selected.has(b.id));
+    box.indeterminate = !box.checked && pickable.some((b) => selected.has(b.id));
+    updateVendorBar();
+  }
+
+  function updateVendorBar() {
+    const n = selected.size;
+    $('#vendor-bar').classList.toggle('hidden', n === 0);
+    $('#sel-count').textContent = `${n} ride${n === 1 ? '' : 's'} selected`;
+    $('#vb-text').value = vendorText();
+    $('#vb-msg').textContent = '';
+  }
+
+  $('#select-all').addEventListener('change', (e) => {
+    for (const b of bookings) if (b.status !== 'cancelled') e.target.checked ? selected.add(b.id) : selected.delete(b.id);
+    render();
+  });
+  $('#vb-clear').addEventListener('click', () => { selected.clear(); render(); });
+  $('#vb-wa').addEventListener('click', (e) => {
+    e.currentTarget.href = `https://wa.me/?text=${encodeURIComponent($('#vb-text').value)}`;
+  });
+  $('#vb-copy').addEventListener('click', async () => {
+    const text = $('#vb-text').value;
+    try {
+      await navigator.clipboard.writeText(text);
+    } catch {
+      const ta = $('#vb-text');
+      ta.select();
+      document.execCommand('copy');
+    }
+    $('#vb-msg').textContent = 'Copied ✓ Paste it in your chat with the vendor.';
+  });
 
   $('#list').addEventListener('click', (e) => {
     const card = e.target.closest('.bk');
     if (!card) return;
+    const pick = e.target.closest('.bk-pick');
+    if (pick) {
+      if (e.target.matches('[data-pick]')) {
+        const id = card.dataset.id;
+        e.target.checked ? selected.add(id) : selected.delete(id);
+        card.classList.toggle('picked', e.target.checked);
+        syncSelectAll();
+      }
+      return; // ticking a ride doesn't open it
+    }
     if (e.target.closest('[data-toggle]')) {
       card.classList.toggle('open');
       if (card.classList.contains('open')) openIds.add(card.dataset.id);

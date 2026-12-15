@@ -40,6 +40,7 @@
       </div>
 
       <div class="stats">
+        <div class="card stat stat-main"><div class="k">Uncancelled rides</div><div class="v" id="s-uncancelled">–</div></div>
         <div class="card stat"><div class="k">Waiting to confirm</div><div class="v" id="s-pending">–</div></div>
         <div class="card stat"><div class="k">Rides today</div><div class="v" id="s-today">–</div></div>
         <div class="card stat"><div class="k">Confirmed upcoming</div><div class="v" id="s-upcoming">–</div></div>
@@ -63,10 +64,31 @@
       </form>
 
       <div class="alert err" id="dash-error"></div>
-      <p class="muted" id="count" style="font-size:13px;margin:0 0 8px"></p>
+      <div class="list-top">
+        <label class="sel-all"><input type="checkbox" id="select-all"> Select all shown</label>
+        <p class="muted" id="count"></p>
+      </div>
       <div class="blist" id="list"></div>
     </div>
   </main>
+
+  <div class="vendor-bar hidden" id="vendor-bar" role="region" aria-label="Message for vendor">
+    <div class="wrap">
+      <div class="card pad vb">
+        <div class="vb-top">
+          <b id="sel-count">0 rides selected</b>
+          <div class="btn-row">
+            <button class="btn btn-navy btn-sm" id="vb-copy" type="button">Copy</button>
+            <a class="btn btn-wa btn-sm" id="vb-wa" href="#" target="_blank" rel="noopener">Send on WhatsApp</a>
+            <button class="btn btn-ghost btn-sm" id="vb-clear" type="button">Clear</button>
+          </div>
+        </div>
+        <label class="vb-label" for="vb-text">Message for the vendor <span>(you can edit it before sending)</span></label>
+        <textarea id="vb-text" rows="4"></textarea>
+        <span class="muted" id="vb-msg" style="font-size:13px"></span>
+      </div>
+    </div>
+  </div>
 
   <script src="/common.js"></script>
   <script src="/admin.js"></script>

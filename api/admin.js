@@ -32,6 +32,7 @@ export default handler(async (req, res) => {
     );
     const counts = await query(
       `SELECT
+         COUNT(*) FILTER (WHERE status <> 'cancelled')::int AS uncancelled,
          COUNT(*) FILTER (WHERE status = 'pending')::int AS pending,
          COUNT(*) FILTER (WHERE status = 'confirmed' AND travel_date >= $1)::int AS upcoming,
          COUNT(*) FILTER (WHERE travel_date = $1 AND status IN ('pending','confirmed'))::int AS today,

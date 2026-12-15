@@ -274,8 +274,8 @@ textarea { resize: vertical; min-height: 70px; }
 /* Admin */
 .admin-top { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin: 24px 0 16px; }
 .admin-top h1 { margin: 0; font-size: 24px; color: var(--navy); }
-.stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-bottom: 16px; }
-@media (max-width: 700px) { .stats { grid-template-columns: 1fr 1fr; } }
+.stats { display: grid; grid-template-columns: repeat(5, 1fr); gap: 12px; margin-bottom: 16px; }
+@media (max-width: 800px) { .stats { grid-template-columns: 1fr 1fr; } .stats .stat-main { grid-column: 1 / -1; } }
 .stat { padding: 14px 16px; }
 .stat .k { font-size: 12px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; }
 .stat .v { font-size: 28px; font-weight: 800; color: var(--navy); }
@@ -342,3 +342,26 @@ textarea { resize: vertical; min-height: 70px; }
 .estimate .e-stats div b { font-size: 17px; color: var(--navy); }
 .estimate.loading { background: #eef6fa; border-color: var(--line); color: var(--muted); }
 .estimate.err { background: var(--bad-soft); border-color: #f3c9c4; color: var(--bad); font-weight: 600; }
+
+/* Admin: ride selection + vendor message */
+.stat-main { background: var(--navy); border-color: var(--navy); }
+.stat-main .k { color: var(--sky-soft); }
+.stat-main .v { color: #fff; }
+.list-top { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin: 0 0 8px; }
+.list-top p { margin: 0; font-size: 13px; }
+.sel-all { display: inline-flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 700; cursor: pointer; }
+.sel-all input, .bk-pick input { width: 20px; height: 20px; margin: 0; accent-color: var(--navy); flex: none; }
+.bk-head { grid-template-columns: 28px 110px 1fr auto; }
+.bk-pick { display: grid; place-items: center; align-self: stretch; cursor: pointer; }
+.bk.picked { border-color: var(--sky); box-shadow: 0 0 0 2px var(--sky-soft), var(--shadow); }
+@media (max-width: 640px) {
+  .bk-head { grid-template-columns: 28px 1fr; }
+  .bk-head > :not(.bk-pick) { grid-column: 2; }
+  .bk-pick { grid-row: 1 / span 3; align-self: start; padding-top: 2px; }
+}
+.vendor-bar { position: sticky; bottom: 0; z-index: 25; padding: 0 0 12px; }
+.vendor-bar .vb { box-shadow: 0 -4px 30px rgba(18, 52, 73, 0.18); border-color: var(--sky); }
+.vb-top { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 10px; }
+.vb-label { font-size: 12px; font-weight: 700; color: var(--muted); }
+.vb-label span { font-weight: 500; }
+#vb-text { font-size: 14px; line-height: 1.5; min-height: 90px; max-height: 40vh; }
