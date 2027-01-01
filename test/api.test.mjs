@@ -333,6 +333,8 @@ test('forum', async () => {
 test('ordinary bookings still work', async () => {
   const r = await guest.call('/api/bookings', 'POST', { routeId: 'pilani-delhi-airport', vehicle: 'sedan', travelDate: day(4), travelTime: '08:00', passengers: 2, name: 'Test Student', phone: '9811111111' });
   assert.equal(r.status, 201); assert.equal(r.booking.est_fare, 3000);
+  const back = await guest.call('/api/bookings', 'POST', { routeId: 'jaipur-pilani', vehicle: 'ertiga', travelDate: day(4), travelTime: '08:00', passengers: 2, name: 'Test Student', phone: '9811111113' });
+  assert.equal(back.booking.est_fare, 3700); assert.equal(back.booking.route_label, 'Jaipur → Pilani'); assert.equal(back.booking.fare_basis, 'fixed');
   const o = await guest.call('/api/bookings', 'POST', { routeId: 'other', vehicle: 'ertiga', pickup: 'BITS Pilani', dropoff: 'Hisar', distanceKm: 100, travelDate: day(4), travelTime: '08:00', passengers: 2, name: 'Test Student', phone: '9811111112' });
   assert.equal(o.booking.est_fare, 1300);
   const cfg = await guest.call('/api/config');

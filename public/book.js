@@ -1,6 +1,7 @@
 // Booking a whole cab: one card on the sky, four short steps. The sky follows the time you pick.
 (async function () {
-  const DEAL = '<p class="deal">25% cheaper than other vendors</p>';
+  // Only true things here. Keep the number of completed trips up to date.
+  const DEAL = '<div class="pitch"><p class="deal">25% cheaper than other vendors</p><p class="trust">Run by BITS students. Verified drivers. 80&nbsp;trips completed.</p></div>';
   const form = $('#booking-form'), scene = $('#scene');
   form.addEventListener('submit', (e) => e.preventDefault()); // never let the browser submit it itself
   form.innerHTML = `<h1>Hop in. Where are we going?</h1>${DEAL}<div class="gh-stack" role="status" aria-label="Loading"><span class="gh-sk" style="height:62px"></span><span class="gh-sk" style="height:62px"></span><span class="gh-sk" style="height:62px"></span></div>`;
@@ -13,7 +14,11 @@
 
   /* ── Fares and sharing, under the sky ── */
   const price = (r, v) => (r[v] == null ? 'On request' : rupees(r[v]));
-  $('#fares-table tbody').innerHTML = cfg.routes.map((r) => `<tr><th>${esc(r.from)} to ${esc(r.to)}</th><td class="num">${price(r, 'sedan')}</td><td class="num">${price(r, 'ertiga')}</td></tr>`).join('')
+  // Same price there and back: one row for both directions
+  const wayBack = (r) => cfg.routes.find((x) => x.from === r.to && x.to === r.from && x.sedan === r.sedan && x.ertiga === r.ertiga);
+  const bothWays = cfg.routes.every(wayBack);
+  if (bothWays) $('#fares-note').textContent = 'For the whole cab. Prices for the places listed are fixed, and the same in both directions.';
+  $('#fares-table tbody').innerHTML = cfg.routes.filter((r) => !wayBack(r) || cfg.routes.indexOf(r) < cfg.routes.indexOf(wayBack(r))).map((r) => `<tr><th>${esc(r.from)} to ${esc(r.to)}${wayBack(r) && !bothWays ? ', or back' : ''}</th><td class="num">${price(r, 'sedan')}</td><td class="num">${price(r, 'ertiga')}</td></tr>`).join('')
     + `<tr><th>Anywhere else${cfg.tollsExtra ? '<br><span class="gh-small gh-muted">plus tolls</span>' : ''}</th>${['sedan', 'ertiga'].map((v) => `<td class="num" style="white-space:normal">${cfg.baseFare ? `₹${cfg.baseFare} + ` : ''}<span style="white-space:nowrap">₹${cfg.perKmRates[v]} a km</span></td>`).join('')}</tr>`;
   const sample = cfg.routes.find((r) => r.sedan != null);
   if (sample) {
@@ -26,10 +31,12 @@
   const field = (id, label, attrs = '', opt = false, hint = '') => `<div class="gh-field"><label for="${id}">${label}${opt ? ' <span class="opt">(optional)</span>' : ''}</label><input class="gh-input" name="${id}" id="${id}" value="${esc(saved[id] || '')}" ${attrs}>${hint ? `<div class="gh-hint">${hint}</div>` : ''}</div>`;
   const placeField = (id, label, attrs) => `<div class="gh-field ac"><label for="${id}">${label}</label><input class="gh-input" name="${id}" id="${id}" autocomplete="off" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="${id}-list" ${attrs}><ul class="ac-list" id="${id}-list" role="listbox"></ul></div>`;
   const back = (n) => `<div class="back"><button type="button" class="gh-round gh-round--s" data-go="${n}" aria-label="Back">${icon('back')}</button><span class="gh-muted" data-so-far></span></div>`;
+  const SOONER = 'Need it sooner? <a data-sooner href="#" target="_blank" rel="noopener">Ask us on WhatsApp</a>';
   form.innerHTML = `
     <section class="gh-stack" data-s="1"><h1 tabindex="-1">Hop in. Where are we going?</h1>${DEAL}
       ${choice('way', [['out', 'From Pilani'], ['in', 'To Pilani']], 'out', { label: 'Direction' })}
-      <div class="gh-stack" id="signs" style="gap:12px"></div></section>
+      <div class="gh-stack" id="signs" style="gap:12px"></div>
+      <p class="gh-hint">Book at least ${cfg.minNoticeHours} hours ahead. ${SOONER}</p></section>
     <section class="gh-stack" data-s="other" hidden>${back(1)}<h1 tabindex="-1">Where to?</h1>
       ${placeField('pickup', 'From', 'placeholder="e.g. BITS Pilani"')}${placeField('dropoff', 'To', 'placeholder="Start typing, e.g. Hisar"')}
       <div id="estimate" aria-live="polite"></div>
@@ -59,6 +66,14 @@
   const route = () => cfg.routes.find((r) => r.id === now.routeId);
   const when = dayAndSun($('#when'), cfg);
   const short = (place) => place.split(',')[0].trim();
+  $('#when [data-soon]').insertAdjacentHTML('beforeend', ` ${SOONER}`);
+  // Less than the notice we need: the team can still be asked, with the trip already written out
+  form.addEventListener('click', (e) => {
+    const a = e.target.closest('[data-sooner]');
+    if (!a) return;
+    const trip = now.step === '1' || !now.routeId ? '' : isOther() ? [f.pickup.value.trim(), f.dropoff.value.trim()].filter(Boolean).join(' to ') : `${route().from} to ${route().to}`;
+    a.href = waLink(cfg.contactPhone, [`Hi! I need a cab in less than ${cfg.minNoticeHours} hours. Is one free?`, trip && `Trip: ${trip}`, now.step !== '1' && when.date && `When: ${niceDate(when.date)}, ${niceTime(when.time)}`].filter(Boolean).join('\n'));
+  });
 
   /* Step 1: road signs */
   function drawSigns() {
@@ -91,20 +106,39 @@
     $$('[data-so-far]').forEach((el) => { el.textContent = bits.join('. '); });
   }
   const plural = (n) => `${n} ${n === 1 ? 'person' : 'people'}`;
-  function go(step, quiet = false) {
+  // Every step is an entry in the browser's history, so the phone's back button goes back one step
+  // and keeps what was typed. `trail` is the steps behind you, ending with the one you're on.
+  let trail = ['1'], arrived = null;
+  const unwind = (n) => { if (n > 0) history.go(-n); };
+  // Loaded again in the middle of a booking: the choices are gone, so start from the first step
+  if (history.state?.trail) unwind(history.state.trail.length - 1); else history.replaceState({ trail }, '');
+  function go(step, then) {
+    const at = trail.indexOf(String(step));
+    if (at >= 0 && at < trail.length - 1) { arrived = then; unwind(trail.length - 1 - at); return; }
+    trail = [...trail, String(step)];
+    history.pushState({ trail }, '');
+    show(step);
+  }
+  window.addEventListener('popstate', (e) => {
+    if (!e.state?.trail || form.hidden) return;
+    if (e.state.trail.length > 1 && !now.routeId) { unwind(e.state.trail.length - 1); return; }
+    trail = e.state.trail;
+    show(trail.at(-1));
+    arrived?.(); arrived = null;
+  });
+  function show(step) {
     now.step = String(step);
     $$('[data-s]', form).forEach((s) => { s.hidden = s.dataset.s !== now.step; });
     $$('[data-err]', form).forEach((el) => { el.innerHTML = ''; });
     $('[data-s="2"] [data-go]', form).dataset.go = isOther() ? 'other' : '1';
     $('#when-h').textContent = !isOther() && /airport/i.test(route()?.from || '') ? 'When should we pick you up?' : 'When do you leave?';
     draw();
-    if (quiet) return;
     $(`[data-s="${now.step}"] [tabindex="-1"]`, form).focus({ preventScroll: true });
     if (form.getBoundingClientRect().top < 0) form.scrollIntoView({ block: 'start' });
   }
   form.addEventListener('click', (e) => { const b = e.target.closest('[data-go]'); if (b) go(b.dataset.go); });
   const fail = (msg, el) => {
-    $(`[data-s="${now.step}"] [data-err]`, form).innerHTML = note('bad', esc(msg), '', 'role="alert"');
+    $(`[data-s="${now.step}"] [data-err]`, form).innerHTML = note('bad', esc(msg), now.step === '2' && when.tooSoon() ? SOONER : '', 'role="alert"');
     if (el) { el.setAttribute('aria-invalid', 'true'); el.focus(); el.addEventListener('input', () => el.removeAttribute('aria-invalid'), { once: true }); }
   };
 
@@ -220,7 +254,7 @@
     if (now.step === '3') return go('4');
     if (now.step !== '4') return undefined;
     const late = when.problem();
-    if (late) { go('2'); return fail(late); }
+    if (late) return go('2', () => fail(late));
     if (f.name.value.trim().length < 2) return fail('Add your name.', f.name);
     if (f.phone.value.replace(/\D/g, '').length < 10) return fail('Add your 10-digit WhatsApp number.', f.phone);
     const r = route(), spot = f.pickupNote.value.trim();
@@ -250,6 +284,7 @@
     const v = cfg.vehicles[b.vehicle], [from, to] = b.route_label.split(' → ');
     const msg = ["Hi! I just booked a cab on the Students' Connect site.", `Booking ID: ${b.id}`, b.route_label, `${niceDate(b.travel_date)} at ${niceTime(b.travel_time)}`, `${v.label}, ${plural(b.passengers)}`, `Name: ${b.name}`].join('\n');
     form.hidden = true;
+    unwind(trail.length - 1); // booked: back must not lead into a finished form
     const s = $('#success');
     s.hidden = false;
     s.innerHTML = `<div class="gh-row"><span class="gh-tag gh-tag--wait">Waiting for our team</span><span class="gh-plate gh-plate--id">${esc(b.id)}</span></div>

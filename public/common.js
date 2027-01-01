@@ -135,14 +135,17 @@ function dayAndSun(box, cfg, { date = '', time = '06:30', timeLabel = 'Slide the
   sun.oninput = () => { const v = Number(sun.value); t.value = `${String(Math.floor(v)).padStart(2, '0')}:${String(Math.round((v % 1) * 60)).padStart(2, '0')}`; t.dispatchEvent(new Event('change', { bubbles: true })); };
   d.addEventListener('change', draw); t.addEventListener('change', draw);
   draw();
+  const earliest = () => nowIST(Date.now() + cfg.minNoticeHours * 3600e3);
+  const tooSoon = () => { const e = earliest(); return Boolean(d.value && t.value) && `${d.value}T${t.value}` < `${e.date}T${e.time}`; };
   return {
+    tooSoon,
     /** What is wrong with the day and time, if anything. */
     problem() {
       if (!d.value) return 'Pick a day.';
       if (closed.has(d.value)) return `No cabs on ${niceDate(d.value)}.${closed.get(d.value) ? ` ${closed.get(d.value)}` : ''} Pick another day.`;
       if (!t.value) return 'Pick a time.';
-      const e = nowIST(Date.now() + cfg.minNoticeHours * 3600e3);
-      if (`${d.value}T${t.value}` < `${e.date}T${e.time}`) return `Our team needs ${cfg.minNoticeHours} hours. The earliest is ${niceTime(e.time)}, ${niceDate(e.date)}.`;
+      const e = earliest();
+      if (tooSoon()) return `Our team needs ${cfg.minNoticeHours} hours. The earliest is ${niceTime(e.time)}, ${niceDate(e.date)}.`;
       return d.value > cfg.maxDate ? `You can book up to ${cfg.maxDaysAhead} days ahead.` : '';
     },
     get date() { return d.value; }, get time() { return t.value; },
