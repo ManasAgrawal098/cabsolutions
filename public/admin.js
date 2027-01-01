@@ -244,7 +244,7 @@
     try {
       const { reports } = await team('/api/forum', body);
       $('#reports-wrap').hidden = !reports.length;
-      $('#reports').innerHTML = reports.map((r) => `<div class="gh-card gh-stack"><div><h3>${esc({ post: 'Forum post', reply: 'Forum reply', message: 'Cab chat message', carpool: 'Shared cab' }[r.kind])}</h3><p class="gh-small gh-muted">By ${esc(r.name || 'unknown')} (${esc(r.email || '')}), ${r.count} report${r.count > 1 ? 's' : ''}${r.hidden ? ', hidden now' : ''}</p></div><p class="body">${esc(r.text)}</p>${r.reasons.length ? `<p class="gh-small">Reasons: ${r.reasons.map(esc).join('. ')}</p>` : ''}
+      $('#reports').innerHTML = reports.map((r) => `<div class="gh-card gh-stack"><div><h3>${esc({ post: 'Forum post', reply: 'Forum reply', message: 'Cab chat message', carpool: 'Shared cab' }[r.kind])}</h3><p class="gh-small gh-muted">By ${esc(r.name || 'unknown')} (${esc(r.phone || '')}), ${r.count} report${r.count > 1 ? 's' : ''}${r.hidden ? ', hidden now' : ''}</p></div><p class="body">${esc(r.text)}</p>${r.reasons.length ? `<p class="gh-small">Reasons: ${r.reasons.map(esc).join('. ')}</p>` : ''}
         <div class="gh-row" data-report="${esc(r.kind)}" data-id="${esc(r.id)}">${r.kind === 'carpool' ? '' : '<button class="gh-btn gh-btn--s gh-btn--sun" type="button" data-what="hide">Keep hidden</button>'}<button class="gh-btn gh-btn--s gh-btn--quiet" type="button" data-what="keep">Nothing wrong</button><button class="gh-btn gh-btn--s gh-btn--stopline" type="button" data-what="block">Block person</button></div></div>`).join('');
     } catch { /* shown on next refresh */ }
   }

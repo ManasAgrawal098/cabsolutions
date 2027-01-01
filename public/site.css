@@ -11,7 +11,6 @@ html { scroll-padding-top: 20px; }
 .gh-foot .links a { min-height: 44px; display: inline-flex; align-items: center; }
 .gh-foot img { display: block; object-fit: contain; }
 @media (max-width: 1060px) and (min-width: 761px) { .gh-logo span { display: none; } .gh-nav a { padding: 0 11px; } }
-.gh-me.in { width: auto; padding: 0 20px; border-radius: 25px; background: var(--white); font-size: 16px; white-space: nowrap; }
 .gh-top > .gh-btn { min-height: 50px; white-space: nowrap; }
 .gh-top > .gh-btn[aria-current] { background: var(--sun); }
 @media (max-width: 760px) { .gh-top { gap: 8px; } .gh-logo { line-height: 1.05; padding-right: 12px; min-width: 0; } .gh-top > .gh-btn { padding: 8px 14px; font-size: 15px; } }

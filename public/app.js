@@ -34,14 +34,13 @@ const send = (path, body) => api(path, { method: 'POST', body: JSON.stringify(bo
 const ride = (action, body) => send('/api/carpools', { action, ...body });
 const forum = (action, body) => send('/api/forum', { action, ...body });
 const first = (name) => String(name || '').split(' ')[0];
-const by = (c) => (c ? `${esc(c.name)}${c.team ? ` ${tag('Team', 'host')}` : ''}${c.batch ? `, ${esc(c.batch)}` : ''}` : '');
+const by = (c) => (c ? esc(c.name) : '');
 const face = (name, kind = '') => `<span class="gh-face ${kind ? `gh-face--${kind}` : ''}" aria-hidden="true">${esc(String(name || '?')[0].toUpperCase())}</span>`;
 const go = (name) => { if (location.hash === `#${name}`) route(); else location.hash = name; };
 const btn = (label, act, data = {}, cls = '') => `<button type="button" class="gh-btn ${cls}" data-act="${act}" ${Object.entries(data).map(([k, v]) => `data-${k}="${esc(v)}"`).join(' ')}>${label}</button>`;
 const text = (label, act, data = {}) => btn(label, act, data).replace('class="gh-btn "', 'class="gh-text"');
 const input = (id, label, attrs = '', { opt = false, hint = '' } = {}) => `<div class="gh-field"><label for="${id}">${label}${opt ? ' <span class="opt">(optional)</span>' : ''}</label><input class="gh-input" id="${id}" ${attrs}>${hint ? `<div class="gh-hint">${hint}</div>` : ''}</div>`;
 const select = (id, label, name, options) => `<div class="gh-field"><label for="${id}">${label}</label><select class="gh-input" id="${id}" name="${name}">${options}</select></div>`;
-const phoneField = (id) => input(id, 'WhatsApp number', 'name="phone" type="tel" inputmode="tel" autocomplete="tel" placeholder="10-digit mobile" required', { hint: 'For our team and your alerts. Other students never see it.' });
 const womanTick = (id, lead = '') => `<label class="gh-check gh-check--women" id="${id}" hidden><input type="checkbox" name="woman"><span>${lead}I am a woman</span></label>`;
 const hubOptions = (sel, blank) => (blank ? `<option value="">${blank}</option>` : '')
   + [...new Set(PICKUPS.map((h) => h.area))].map((a) => `<optgroup label="${a}">${PICKUPS.filter((h) => h.area === a).map((h) => `<option value="${h.id}" ${h.id === sel ? 'selected' : ''}>${esc(h.name)}</option>`).join('')}</optgroup>`).join('');
@@ -93,63 +92,50 @@ async function run(button, work) {
   } finally { if (button?.isConnected) button.disabled = false; }
 }
 const broken = (e, more = '') => `<div class="gh-stack">${note('bad', "This didn't load", esc(e.message), 'role="alert"')}${more}</div>`;
-const signedOut = (title, words) => `<section class="gh-card gh-card--ask"><h1>${title}</h1><p>${words}</p>${btn('Sign in with BITS', 'signin')}<p class="gh-hint">Only BITS Pilani accounts work.</p></section>`;
 
-/* ── Sign in ── */
+/* ── Who you are: a name and number, kept on this device ── */
 function drawWho() {
   const el = $('#who'), m = session.member;
-  el.hidden = false;
-  el.className = `gh-me ${m ? '' : 'in'}`;
-  el.textContent = m ? m.name[0].toUpperCase() : 'Sign in';
-  el.title = m ? m.name : '';
-  if (m) el.setAttribute('aria-label', `Your account, ${m.name}`); else el.removeAttribute('aria-label');
+  el.hidden = !m;
+  if (m) {
+    el.className = 'gh-me';
+    el.textContent = m.name[0].toUpperCase();
+    el.title = m.name;
+    el.setAttribute('aria-label', `Your details, ${m.name}`);
+  }
   showCount(m ? session.unseen : 0);
 }
-let afterSignIn = null;
-function signIn(why = 'Sign in with your BITS account') {
-  const m = session.member;
+/** Ask for a name and number, or change them. next runs once they are saved. */
+function detailsBox(next) {
+  const m = session.member, was = m ? { name: m.fullName, phone: m.phone, email: m.email } : store.get('sc_student') || {}, can = session.channels || {};
   const sw = (key, title, words, on) => `<div><div class="fill"><b>${title}</b><div class="gh-small gh-muted">${words}</div></div><button type="button" class="gh-switch" role="switch" aria-checked="${Boolean(on)}" aria-label="${title}" data-pref="${key}"></button></div>`;
-  openBox(`<h1 id="box-title">${why}</h1>
-    ${session.people ? `<p>${session.demo ? 'This is a preview, so pick a sample student. Switch between them to see each side.' : 'Test sign-in on this computer. Pick a student.'}</p>
-      <div class="gh-row">${session.people.map((p) => btn(esc(p.name), 'person', { id: p.id }, `gh-btn--s ${m?.id === p.id ? 'gh-btn--sun' : 'gh-btn--quiet'}`)).join('')}</div>`
-    : session.clientId && session.ready ? (m ? '' : '<p>Only BITS Pilani accounts work, so everyone here is a student. We never see your Google password. <a href="/privacy">What we keep and who sees it</a></p><div id="g"></div>')
-      : note('wait', "Sign-in isn't on yet", 'Check back soon, or message us on WhatsApp.')}
-    ${m ? `<p>Signed in as <b>${esc(m.fullName)}</b>.</p>
-      <div class="gh-list">${sw('alertWhatsapp', 'Alerts on WhatsApp', m.phone ? `To ${esc(m.phone)}` : 'Add your number when you post or ask for a seat', m.alertWhatsapp)}${sw('alertEmail', 'Alerts by email', `To ${esc(m.email)}`, m.alertEmail)}</div>
-      ${m.woman ? '<label class="gh-check gh-check--women"><input type="checkbox" data-pref="woman" checked><span>I am a woman<br><span class="gh-small gh-muted">Lets you use women-only cabs</span></span></label>' : ''}` : ''}
-    <div class="gh-row">${btn('Close', 'close', {}, 'gh-btn--quiet')}${m ? text('Sign out', 'out') : ''}</div>`);
-  if ($('#g')) {
-    const start = () => {
-      google.accounts.id.initialize({ client_id: session.clientId, callback: ({ credential }) => signedIn({ credential }) });
-      google.accounts.id.renderButton($('#g'), { size: 'large', text: 'continue_with', width: 280 });
-    };
-    if (window.google?.accounts) start();
-    else {
-      const s = document.createElement('script');
-      s.src = 'https://accounts.google.com/gsi/client';
-      s.onload = start;
-      s.onerror = () => { $('#g').textContent = "Google sign-in didn't load. Check your connection and try again."; };
-      document.head.append(s);
-    }
-  }
+  const alerts = m ? `${can.whatsapp ? sw('alertWhatsapp', 'Alerts on WhatsApp', `To ${esc(m.phone)}`, m.alertWhatsapp) : ''}${can.email && m.email ? sw('alertEmail', 'Alerts by email', `To ${esc(m.email)}`, m.alertEmail) : ''}` : '';
+  openBox(`<form class="gh-stack" id="d-form" novalidate><h1 id="box-title">${m ? 'Your details' : 'Who are you?'}</h1>
+    ${m ? '' : '<p>You only do this once. This device remembers you, so there is no account and no password.</p>'}
+    ${input('d-name', 'Your name', `name="name" maxlength="60" autocomplete="name" value="${esc(was.name || '')}"`, { hint: 'Others see your first name and last initial.' })}
+    ${input('d-phone', 'WhatsApp number', `name="phone" type="tel" inputmode="tel" autocomplete="tel" placeholder="10-digit mobile" value="${esc(was.phone || '')}"`, { hint: 'For our team. Other students never see it here.' })}
+    ${can.email ? input('d-email', 'Email', `name="email" type="email" maxlength="120" autocomplete="email" value="${esc(was.email || '')}"`, { opt: true, hint: 'To get your alerts by email too.' }) : ''}
+    ${alerts ? `<div class="gh-list">${alerts}</div>` : ''}
+    ${m?.woman ? '<label class="gh-check gh-check--women"><input type="checkbox" data-pref="woman" checked><span>I am a woman<br><span class="gh-small gh-muted">Lets you use women-only cabs</span></span></label>' : ''}
+    <div class="gh-row">${btn('Go back', 'close', {}, 'gh-btn--quiet fill')}<button class="gh-btn fill">${m ? 'Save' : 'Continue'}</button></div>
+    <div class="gh-row"><a class="gh-text" href="/privacy">What we keep and who sees it</a>${m ? text('Forget me on this device', 'forget') : ''}</div></form>`);
+  $('#d-form').onsubmit = (e) => {
+    e.preventDefault();
+    const v = Object.fromEntries(new FormData(e.target));
+    run(e.submitter, async () => {
+      if (v.name.trim().length < 2) throw new Error('Add your name.');
+      if (v.phone.replace(/\D/g, '').length < 10) throw new Error('Add your 10-digit WhatsApp number.');
+      await api('/api/session', { method: m ? 'PATCH' : 'POST', body: JSON.stringify(v) });
+      session = await api('/api/session');
+      if (!session.member) throw new Error("Your browser didn't let us remember you. Allow cookies for this site and try again.");
+      drawWho(); closeBox();
+      if (next) next(); else { toast('Saved.'); route(); }
+    });
+  };
 }
-async function signedIn(body) {
-  await run(null, async () => {
-    const r = await send('/api/session', body);
-    session = await api('/api/session');
-    drawWho();
-    closeBox();
-    const next = afterSignIn; afterSignIn = null;
-    if (next) next(); else route();
-  });
-}
-/** Do this now if signed in, otherwise right after signing in. */
-function need(fn, why) {
-  if (session.member) return fn();
-  afterSignIn = fn;
-  signIn(why);
-}
-$('#who').onclick = () => { afterSignIn = null; signIn(session.member ? 'Your account' : undefined); };
+/** Do this now if we know who it is, otherwise right after they tell us. */
+function need(fn) { if (session.member) fn(); else detailsBox(fn); }
+$('#who').onclick = () => detailsBox();
 
 /* ── The route as a road ── */
 /** people: [{ name, hub, host, me }]. Your stop is marked in sun. */
@@ -237,7 +223,7 @@ function rideCard(r) {
       <h3><a href="#ride-${r.id}">${routeName(r)}</a></h3>
       <div class="gh-row"><gh-car kind="${r.vehicle}" people="${r.seats.taken}" color="${paint(r.id)}"></gh-car><span class="gh-small"><b>${r.seats.taken} of ${r.seats.max} seats filled</b><br><span class="gh-muted">${esc(v)}</span></span></div></div>
     <div class="you">${!y ? `Whole cab<span class="gh-price">${rupees(r.total)}</span><span class="gh-small">split ${plural(r.seats.taken, 'way')} now</span>` : ok ? `You'd pay<span class="gh-price">${rupees(y.share)}</span><span class="gh-small">${rupees(board.solo)} alone</span>` : "Can't take you"}</div>
-    <div class="foot">${r.host ? `${face(r.host.name, 'host')}<span class="fill"><b>${esc(first(r.host.name))}</b><br><span class="gh-small gh-muted">Host${r.host.batch ? `, ${esc(r.host.batch)}` : ''}</span></span>` : '<span class="fill gh-small gh-muted">Sign in to see who is hosting</span>'}
+    <div class="foot">${r.host ? `${face(r.host.name, 'host')}<span class="fill"><b>${esc(first(r.host.name))}</b><br><span class="gh-small gh-muted">Host</span></span>` : `<span class="fill">${text('See who is hosting', 'details')}</span>`}
       ${ok ? `<a href="#ride-${r.id}" class="gh-text">See cab</a><button type="button" class="gh-btn gh-btn--s ${on ? 'gh-btn--sun' : 'gh-btn--quiet'}" data-act="pick" data-id="${r.id}" aria-pressed="${on}">${on ? 'Picked' : 'Pick'}</button>` : `<span class="gh-small">${esc(y.problems[0])}</span>`}</div></article>`;
 }
 function drawBoard() {
@@ -268,7 +254,6 @@ function askBox(ids, start = {}) {
     <div id="a-out" class="gh-stack s" aria-live="polite"></div>
     ${input('a-limit', dir === 'in' ? 'Not ready before' : 'Must be there by', `type="time" name="limit" value="${esc(start.limit || '')}"`, { opt: true })}
     ${input('a-spot', 'Flight, train or exact spot', `name="spot" maxlength="120" value="${esc(start.spot || '')}" placeholder="e.g. AI 473, lands 1:20 PM"`, { opt: true, hint: 'Only the host and people in the cab see this.' })}
-    ${me.phone ? '' : phoneField('a-phone')}
     ${womanTick('a-woman', `${ids.length > 1 ? 'One of these cabs' : 'This cab'} is for women only. `)}
     <div class="gh-row">${btn('Go back', 'close', {}, 'gh-btn--quiet fill')}<button class="gh-btn fill">Ask ${ids.length > 1 ? plural(ids.length, 'host') : 'for a seat'}</button></div></form>`);
   const f = $('#ask-form');
@@ -294,7 +279,6 @@ function askBox(ids, start = {}) {
       if (!v.hub) throw new Error(`Choose where you get ${dir === 'in' ? 'in' : 'out'}.`);
       const { results } = await ride('ask', { ids, ...v, woman: v.woman === 'on' });
       if (v.woman === 'on') session.member.woman = true;
-      if (v.phone) session.member.phone = v.phone;
       const ok = results.filter((r) => r.ok), bad = results.filter((r) => !r.ok);
       picked.clear(); closeBox();
       toast(`${plural(ok.length, 'host has', 'hosts have')} your request.${bad.length ? ` ${bad[0].error}` : ' We will alert you when one says yes.'}`);
@@ -306,7 +290,6 @@ function askBox(ids, start = {}) {
 /* ── #new: post a cab ── */
 let draft = null; // filled in from a flight
 function newView() {
-  if (!session.member) { sky({ time: 6.5 }); hero.innerHTML = signedOut('Post a cab', "Sign in first, so people know they're riding with a BITSian."); view.innerHTML = ''; return; }
   const d = draft || {}; draft = null;
   const dir = d.dir || find.dir, tie = 'form="new-form"', time = d.time || '09:00';
   sky({ time: hours(time), people: find.seats });
@@ -320,7 +303,6 @@ function newView() {
       <section class="gh-card gh-stack"><h2>For the people joining</h2>
         ${input('n-spot', 'Flight, train or exact spot', `name="spot" maxlength="120" value="${esc(d.spot || '')}"`, { opt: true, hint: 'Only people in the cab see this.' })}
         ${input('n-note', 'Note', 'name="note" maxlength="300" placeholder="e.g. Leaving on time, no long food stop"', { opt: true })}
-        ${session.member.phone ? '' : phoneField('n-phone')}
         <label class="gh-check gh-check--women"><input type="checkbox" name="womenOnly" id="n-women"><span>${WOMEN}<br><span class="gh-small gh-muted">Only students who tell us they are women can ask. We can't check it, so look at each name before you say yes.</span></span></label>
         ${womanTick('n-woman')}</section></div>
     <aside class="gh-stack l"><section class="gh-card gh-stack" id="n-side"></section><section class="gh-stack"><button class="gh-btn">Post this cab</button><p class="gh-hint">Nothing is booked yet. When you're happy with who's in it, you request the cab from our team.</p></section></aside></form>`;
@@ -339,18 +321,18 @@ function newView() {
       : `<div><div class="gh-lab">You pay</div><span class="gh-pay">${rupees(cost(vehicle))}</span><p class="gh-muted" style="margin-top:8px">${seats < max ? `${rupees(Math.round((cost(vehicle) * seats) / max))} if every seat fills.` : 'You have the whole cab.'}</p></div>
         ${seats < max ? `<h3>Your share as people join</h3>${shareFall(cost(vehicle), Array.from({ length: max - seats + 1 }, (_, i) => seats + i), { mine: seats, on: seats })}<p class="gh-small gh-muted">The same for each seat. A stop further away can raise it, and you see the new amount before you say yes to anyone.</p>` : ''}`;
   };
-  const changed = (ev) => { if (['dir', 'hub', 'vehicle', 'seats', 'time'].includes(ev.target.name)) draw(); if (['hub', 'vehicle', 'seats'].includes(ev.target.name)) scene.boost?.(0.6); $('#n-woman').hidden = !e.womenOnly.checked || session.member.woman; };
+  const changed = (ev) => { if (['dir', 'hub', 'vehicle', 'seats', 'time'].includes(ev.target.name)) draw(); if (['hub', 'vehicle', 'seats'].includes(ev.target.name)) scene.boost?.(0.6); $('#n-woman').hidden = !e.womenOnly.checked || session.member?.woman; };
   f.onchange = changed; $('#n-top').onchange = changed;
   draw();
   f.onsubmit = (ev) => {
     ev.preventDefault();
     const v = Object.fromEntries(new FormData(f));
     run(ev.submitter, async () => {
-      const wrong = !v.hub ? 'Choose a place.' : when.problem() || (!session.member.phone && String(v.phone).replace(/\D/g, '').length < 10 ? 'Add your 10-digit WhatsApp number.' : '');
+      const wrong = !v.hub ? 'Choose a place.' : when.problem();
       if (wrong) throw new Error(wrong);
+      if (!session.member) { need(() => f.requestSubmit(ev.submitter)); return; }
       const { id } = await ride('create', { ...v, womenOnly: v.womenOnly === 'on', woman: v.woman === 'on' });
       if (v.woman === 'on' && v.womenOnly === 'on') session.member.woman = true;
-      if (v.phone) session.member.phone = v.phone;
       toast('Your cab is posted. Share the link to fill it faster.');
       go(`ride-${id}`);
     });
@@ -361,8 +343,7 @@ function newView() {
 let mineFlights = [];
 async function flightsView(token) {
   const win = cfg.carpool.flightWindow;
-  sky({ time: 13, people: session.member ? 1 : 0, plane: true });
-  if (!session.member) { hero.innerHTML = signedOut('Who lands with you?', `Add your flight and see which students land or take off within ${win} minutes of you, and which cabs fit.`); view.innerHTML = ''; return; }
+  sky({ time: 13, people: 1, plane: true });
   hero.innerHTML = `<section class="gh-card gh-card--ask"><h1>Who lands with you?</h1><p>See who lands or takes off within ${win} minutes of you, and share the cab.</p>
     <button type="button" class="gh-btn gh-btn--sun" id="fl-more" hidden>Add another flight</button>
     <form class="gh-stack" id="f-form" novalidate>
@@ -377,7 +358,7 @@ async function flightsView(token) {
   const f = $('#f-form');
   $('#fl-more').onclick = () => { f.hidden = false; $('#fl-more').hidden = true; $('#fl-no').focus(); };
   f.onchange = (e) => {
-    $('#fl-time-l').textContent = f.elements.dir.value === 'in' ? 'Lands at' : 'Takes off at'; $('#fl-woman').hidden = !f.elements.womenOnly.checked || session.member.woman;
+    $('#fl-time-l').textContent = f.elements.dir.value === 'in' ? 'Lands at' : 'Takes off at'; $('#fl-woman').hidden = !f.elements.womenOnly.checked || session.member?.woman;
     if (e.target.name === 'time' && e.target.value) sky({ time: hours(e.target.value), people: 1, plane: true });
   };
   f.onsubmit = (e) => {
@@ -386,6 +367,7 @@ async function flightsView(token) {
     run(e.submitter, async () => {
       if (!v.flightNo.trim()) throw new Error('Add your flight number.');
       if (!v.date || !v.time) throw new Error('Add the date and time from your ticket.');
+      if (!session.member) { need(() => f.requestSubmit(e.submitter)); return; }
       await ride('addFlight', { ...v, womenOnly: v.womenOnly === 'on', woman: v.woman === 'on' });
       if (v.womenOnly === 'on' && v.woman === 'on') session.member.woman = true;
       toast("Flight added. We'll alert you when someone matches.");
@@ -408,22 +390,21 @@ function flightCard(f) {
     : f.canPost ? btn(`Post a cab for ${clock(f.suggest)}`, 'postflight', { id: f.id }, f.cabs.length ? 'gh-btn--sun' : '') : note('bad', 'Too late to request a shared cab', `Our team needs ${cfg.minNoticeHours} hours.`);
   return `<section class="gh-stack" data-flight="${f.id}"><div class="gh-row"><div class="fill"><h2>${esc(f.flightNo)} ${verb} at ${clock(f.at)}</h2><p class="gh-row">${day(f.at)}, ${esc(place(f.hub))} ${f.womenOnly ? WOMEN : ''}</p></div>${text('Remove', 'dropflight', { id: f.id })}</div>
     <div class="gh-cols"><div class="gh-stack wide"><h3>${n ? `${plural(n, 'student')} within ${win} minutes` : `Nobody within ${win} minutes yet`}</h3>
-      <ul class="gh-sky">${line.map((p) => `<li class="${p.me ? 'me' : ''}"><span class="pl">${icon('plane', 30)}</span><div class="gh-card" style="padding:14px 20px${p.me ? ';background:var(--sun-tint)' : ''}"><div class="gh-row"><b>${clock(p.at)} ${p.me ? 'You' : p.who}</b>${p.same ? tag('Same flight', 'same') : ''}</div><div class="gh-small gh-muted">${p.me ? esc(f.flightNo) : `${p.batch ? `${esc(p.batch)}. ` : ''}${gap(p.at)}`}</div></div></li>`).join('')}</ul>${n ? '' : "<p>We'll alert you when someone matches.</p>"}</div>
+      <ul class="gh-sky">${line.map((p) => `<li class="${p.me ? 'me' : ''}"><span class="pl">${icon('plane', 30)}</span><div class="gh-card" style="padding:14px 20px${p.me ? ';background:var(--sun-tint)' : ''}"><div class="gh-row"><b>${clock(p.at)} ${p.me ? 'You' : p.who}</b>${p.same ? tag('Same flight', 'same') : ''}</div><div class="gh-small gh-muted">${p.me ? esc(f.flightNo) : `${gap(p.at)}`}</div></div></li>`).join('')}</ul>${n ? '' : "<p>We'll alert you when someone matches.</p>"}</div>
     <div class="gh-stack">${f.cabs.length ? `<section class="gh-card gh-stack"><h3>${f.cabs.length > 1 ? 'Cabs that fit' : 'A cab that fits'}</h3><div class="gh-list">${f.cabs.map((r) => `<div><div class="fill"><a href="#ride-${r.id}"><b>${clock(r.you.at)}</b> ${inn ? 'from the airport' : 'at the airport'}</a> ${r.womenOnly ? WOMEN : ''}<div class="gh-small gh-muted">${esc(first(r.host?.name))} is hosting. ${rupees(r.you.share)}</div></div>${btn('Ask', 'askflight', { id: f.id, cab: r.id }, 'gh-btn--s')}</div>`).join('')}</div></section>` : ''}
       ${next}${!f.mine && f.canPost ? `<p class="gh-hint">${inn ? `Gives ${n ? 'the last person' : 'you'} ${cfg.carpool.afterLanding} minutes after landing.` : `Gets ${n ? 'the first person' : 'you'} there ${cfg.carpool.beforeTakeoff / 60} hours before take-off.`}${n ? ' Matches get an alert when you post.' : ''}</p>` : ''}</div></div></section>`;
 }
 
 /* ── #alerts ── */
 async function alertsView(token) {
-  if (!session.member) { sky({ time: 20 }); hero.innerHTML = signedOut('Your alerts', 'Sign in to see who asked for a seat, who said yes and which flights match.'); view.innerHTML = ''; return; }
   plain();
-  view.innerHTML = `<div class="gh-stack narrow" style="width:100%;margin:0 auto"><h1>Alerts</h1><div id="al" class="gh-stack" style="gap:12px">${loading}</div><p class="gh-row">${text('Choose where alerts go', 'account')}</p></div>`;
+  view.innerHTML = `<div class="gh-stack narrow" style="width:100%;margin:0 auto"><h1>Alerts</h1><div id="al" class="gh-stack" style="gap:12px">${loading}</div>${session.member ? `<p class="gh-row">${text('Your details', 'details')}</p>` : ''}</div>`;
   try {
-    const { alerts } = await api('/api/alerts');
+    const { alerts } = session.member ? await api('/api/alerts') : { alerts: [] };
     if (token !== shown) return;
     session.unseen = 0; drawWho();
     $('#al').innerHTML = alerts.map((a) => `<a class="gh-alert ${a.seen ? '' : 'new'}" href="#${a.open === 'flights' ? 'flights' : `ride-${esc(a.open)}`}"><span class="gh-face ${a.seen ? '' : 'gh-face--host'}">${icon(a.open === 'flights' || /flight/i.test(a.title) ? 'plane' : 'car')}</span><span><b>${esc(a.title)}</b><br>${esc(a.body)}<br><span class="gh-small gh-muted">${ago(a.at)}</span></span>${a.seen ? '<span></span>' : '<span class="dot" role="img" aria-label="New"></span>'}</a>`).join('')
-      || `<div class="gh-card gh-empty">${icon('bell', 64)}<h2>No alerts yet</h2><p>Requests, answers, dropouts and flight matches show up here, on WhatsApp and by email.</p></div>`;
+      || `<div class="gh-card gh-empty">${icon('bell', 64)}<h2>No alerts yet</h2><p>Once you post a cab, ask for a seat or add a flight, we tell you here when something happens.</p></div>`;
   } catch (e) { if (token === shown) $('#al').innerHTML = broken(e); }
 }
 
@@ -470,7 +451,7 @@ function drawRide(r) {
   hero.innerHTML = `<section class="gh-card gh-card--ask">
     <div class="back"><a class="gh-round gh-round--s" href="#rides" aria-label="All cabs" style="text-decoration:none">${icon('back')}</a><div class="gh-row">${stateTag(r.state)}${r.womenOnly ? WOMEN : ''}</div></div>
     <div class="gh-stack s"><h1>${routeName(r)}</h1><p><b>${day(r.first)}, ${clock(r.first)}</b>. There by about ${clock(r.arrive)}.</p>
-      <p class="gh-muted">${esc(cfg.vehicles[r.vehicle].label)}, ${r.seats.taken} of ${r.seats.max} seats filled.${r.host ? ` ${by(r.host)}, is hosting.` : ''}</p>${r.note ? `<p>“${esc(r.note)}”</p>` : ''}</div>
+      <p class="gh-muted">${esc(cfg.vehicles[r.vehicle].label)}, ${r.seats.taken} of ${r.seats.max} seats filled.${r.host ? ` ${by(r.host)} is hosting.` : ''}</p>${r.note ? `<p>“${esc(r.note)}”</p>` : ''}</div>
     ${share != null ? `<div><div class="gh-lab">${me ? 'You pay' : "You'd pay"}</div><span class="gh-pay">${rupees(share)}</span>${then ? `<p class="gh-muted" style="margin-top:8px">${then}</p>` : ''}</div>` : ''}
     ${!r.mine && r.joinable ? `${y && !y.ok ? note('bad', `It can't take you from ${esc(place(find.hub))}`, esc(y.problems[0])) : y ? '' : '<p>Pick your stop to see your price before you ask.</p>'}${btn('Ask for a seat', 'askone')}` : ''}</section>`;
 
@@ -496,7 +477,7 @@ function drawRide(r) {
   const chat = inside ? `<section class="gh-card gh-stack"><h2>Cab chat</h2><p class="gh-small gh-muted">Only people in this cab can read it.</p>
     <div class="gh-chat" id="chat" tabindex="0" role="log" aria-label="Cab chat">${r.messages.map((m) => (m.auto ? `<div class="auto">${esc(m.body)} ${ago(m.at)}</div>` : `<div class="${m.me ? 'mine' : ''}"><small>${m.me ? 'You' : esc(m.name)}, ${ago(m.at)}</small>${esc(m.body)}${m.me ? '' : ` ${text('Report', 'report', { kind: 'message', id: m.id })}`}</div>`)).join('') || '<div class="auto">Say hi, and agree where exactly to meet.</div>'}</div>
     <form class="gh-stack s" id="say-form"><div class="gh-row"><input class="gh-input fill" id="say" maxlength="500" autocomplete="off" aria-label="Message" placeholder="Message"><button class="gh-btn gh-btn--sun">Send</button></div></form></section>` : '';
-  const words = `${r.womenOnly ? 'Women-only cab' : 'Sharing a cab'}: ${routeName(r)}, ${day(r.first)} ${clock(r.first)}. ${plural(r.seats.free, 'seat')} free.${session.demo ? '' : ` Ask here: ${location.origin}/tagalong#ride-${r.id}`}`;
+  const words = `${r.womenOnly ? 'Women-only cab' : 'Sharing a cab'}: ${routeName(r)}, ${day(r.first)} ${clock(r.first)}. ${plural(r.seats.free, 'seat')} free. Ask here: ${location.origin}/tagalong#ride-${r.id}`;
   const shareIt = r.joinable ? `<a class="gh-btn ${host ? 'gh-btn--sun' : 'gh-btn--quiet'}" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(words)}">Share on WhatsApp</a>` : '';
   const tools = live && inside ? `<section class="gh-card gh-stack" style="gap:12px"><h2>${host ? 'Manage this cab' : 'Change of plans'}</h2>${r.waLink ? `<a class="gh-btn gh-btn--ok" href="${esc(r.waLink)}" target="_blank" rel="noopener">Open the WhatsApp group</a>` : ''}${shareIt}
     ${host ? `${btn(r.waLink ? 'Change group link' : 'Add a WhatsApp group link', 'group', {}, 'gh-btn--quiet')}${r.riders.length > 1 ? btn('Hand over or remove someone', 'people', {}, 'gh-btn--quiet') : ''}${btn('Cancel this cab', 'cancel', {}, 'gh-btn--stopline')}` : me.leaving ? note('wait', "You've said you can't come", `You owe ${rupees(me.amount)} unless someone takes your seat.`) : btn("I can't come", 'leave', {}, 'gh-btn--stopline')}</section>` : shareIt;
@@ -504,7 +485,7 @@ function drawRide(r) {
       <section class="gh-card gh-stack l"><h2>The route</h2>${road({ stops: r.stops, legs: r.legs, people, dir: r.dir })}<p class="gh-small gh-muted">Times are estimates with traffic.</p></section>${chat}</div>
     <aside class="gh-stack l">${inside ? `<section class="gh-card gh-stack s"><h2>Who pays what</h2>${payList(people)}</section>` : ''}
       <section class="gh-card gh-stack s"><h2>What the cab costs</h2>${sumUp(r.parts, r.total, { extras: r.extras, final: r.finalFare })}<p class="gh-small gh-muted">${r.finalFare ? 'This is final.' : "Our team confirms the final fare on WhatsApp. If it changes, everyone's share changes equally."}</p></section>
-      ${tools}${!inside && session.member ? `<div>${text('Report this cab', 'report', { kind: 'carpool', id: r.id })}</div>` : ''}</aside></div>`;
+      ${tools}${!inside ? `<div>${text('Report this cab', 'report', { kind: 'carpool', id: r.id })}</div>` : ''}</aside></div>`;
   const c = $('#chat'); if (c) c.scrollTop = c.scrollHeight;
   if ($('#say-form')) {
     $('#say-form').onsubmit = (e) => {
@@ -527,8 +508,7 @@ async function backups(token, id) {
 const talk = { topic: '', sort: 'new', q: '' };
 async function forumView(token) {
   sky({ size: 'low', time: 18, car: 'none' });
-  if (!session.member) { hero.innerHTML = signedOut('Ask anyone who rides with us', 'Lost something in a cab? Looking for a ride? Got a complaint? Only BITS accounts can read or post here.'); view.innerHTML = ''; return; }
-  hero.innerHTML = `<section class="gh-card gh-card--ask"><h1>Ask anyone who rides with us</h1><p>Rides, lost things, tips and complaints. Everyone here is a BITS student.</p>${btn('Write a post', 'write')}</section>`;
+  hero.innerHTML = `<section class="gh-card gh-card--ask"><h1>Ask anyone who rides with us</h1><p>Rides, lost things, tips and complaints.</p>${btn('Write a post', 'write')}</section>`;
   view.innerHTML = `<div class="gh-stack"><div class="gh-chips" role="group" aria-label="Topic">${[['', 'All'], ...Object.entries(TOPICS)].map(([k, t]) => `<button type="button" class="gh-chipb" data-act="topic" data-topic="${k}" aria-pressed="${talk.topic === k}">${t}</button>`).join('')}</div>
       <div class="gh-row" id="t-bar"><input class="gh-input fill" style="flex-basis:240px" type="search" id="t-q" aria-label="Search posts" placeholder="Search posts" value="${esc(talk.q)}">${choice('sort', [['new', 'Newest'], ['top', 'Most votes']], talk.sort, { label: 'Order', id: 't-sort' })}</div></div>
     <div class="gh-stack" id="posts">${loading}</div>`;
@@ -552,13 +532,12 @@ function writeBox() {
   openBox(`<form class="gh-stack" id="write"><h1 id="box-title">Write a post</h1>
     ${select('w-topic', 'Topic', 'topic', Object.entries(TOPICS).map(([k, t]) => `<option value="${k}" ${talk.topic === k ? 'selected' : ''}>${t}</option>`).join(''))}
     ${input('w-title', 'Title', 'name="title" maxlength="120" minlength="5" required')}
-    <div class="gh-field"><label for="w-body">Details</label><textarea class="gh-input" name="body" id="w-body" maxlength="3000" required></textarea><div class="gh-hint">Everyone with a BITS account can read this. Phone numbers are hidden for you.</div></div>
+    <div class="gh-field"><label for="w-body">Details</label><textarea class="gh-input" name="body" id="w-body" maxlength="3000" required></textarea><div class="gh-hint">Anyone can read this. Phone numbers are hidden for you.</div></div>
     <div class="gh-row">${btn('Go back', 'close', {}, 'gh-btn--quiet fill')}<button class="gh-btn fill">Post it</button></div></form>`);
   $('#write').onsubmit = (e) => { e.preventDefault(); const v = Object.fromEntries(new FormData(e.target)); run(e.submitter, async () => { const { post } = await forum('post', v); closeBox(); toast('Posted.'); go(`topic-${post.id}`); }); };
 }
 let redrawTopic = null;
 async function topicView(token, id) {
-  if (!session.member) return forumView(token);
   plain();
   const wrap = (html) => `<div class="gh-stack l narrow" style="width:100%;margin:0 auto"><p><a class="gh-text" href="#forum">${icon('back')}All posts</a></p>${html}</div>`;
   view.innerHTML = wrap(loading);
@@ -567,7 +546,7 @@ async function topicView(token, id) {
         <div class="gh-row">${p.mine ? `${btn(p.solved ? 'Open it again' : 'Mark as sorted', 'solved', { id: p.id }, 'gh-btn--s gh-btn--quiet')}${btn('Delete', 'remove', { kind: 'post', id: p.id }, 'gh-btn--s gh-btn--stopline')}` : text('Report', 'report', { kind: 'post', id: p.id })}</div></div></article>
       <section class="gh-stack"><h2>${plural(replies.length, 'reply', 'replies')}</h2>${replies.map((r) => `<div class="gh-card gh-row" style="align-items:flex-start">${face(r.by?.name, r.author ? 'host' : '')}<div class="fill"><p class="gh-small gh-muted">${by(r.by)}${r.author ? ', wrote the post' : ''}, ${ago(r.at)}</p><p class="body">${esc(r.body)}</p>${r.mine ? text('Delete', 'remove', { kind: 'reply', id: r.id }) : text('Report', 'report', { kind: 'reply', id: r.id })}</div></div>`).join('')}</section>
       <form class="gh-card gh-stack" id="r-form"><div class="gh-field"><label for="r-body">Your reply</label><textarea class="gh-input" id="r-body" maxlength="2000" required></textarea></div><div><button class="gh-btn">Reply</button></div></form>`);
-    $('#r-form').onsubmit = (e) => { e.preventDefault(); run(e.submitter, async () => draw(await forum('reply', { id, body: $('#r-body').value }))); };
+    $('#r-form').onsubmit = (e) => { e.preventDefault(); need(() => run(e.submitter, async () => draw(await forum('reply', { id, body: $('#r-body').value })))); };
   };
   redrawTopic = draw;
   try { const t = await api(`/api/forum?id=${encodeURIComponent(id)}`); if (token === shown) draw(t); } catch (e) { if (token === shown) view.innerHTML = wrap(broken(e)); }
@@ -577,10 +556,10 @@ async function topicView(token, id) {
 /* ── Buttons ── */
 const acts = {
   close: closeBox,
-  signin: () => { afterSignIn = null; signIn(); },
-  person: (d) => signedIn({ person: d.id }),
-  out: (d, b) => run(b, async () => { await api('/api/session', { method: 'DELETE', body: '{}' }); session.member = null; drawWho(); closeBox(); route(); }),
-  account: () => { afterSignIn = null; signIn('Your account'); },
+  details: () => detailsBox(),
+  forget: async () => {
+    if (await sure('Forget you on this device?', "You won't see your cabs, flights and alerts here any more, and we can't bring them back. Cabs you host stay posted, so cancel them or hand them over first.", 'Forget me')) run(null, async () => { await api('/api/session', { method: 'DELETE', body: '{}' }); session.member = null; drawWho(); route(); });
+  },
   pick: (d, b) => {
     const on = !picked.has(d.id);
     if (on && picked.size >= cfg.carpool.maxAsks) { toast(`You can ask ${cfg.carpool.maxAsks} hosts at a time.`); return; }
@@ -591,12 +570,12 @@ const acts = {
     if (on && r) { cabSky(r); scene.boost?.(0.9); }
     drawAsk();
   },
-  new: () => { closeBox(); need(() => go('new'), 'Sign in to post a cab'); },
+  new: () => { closeBox(); go('new'); },
   reload: () => route(),
   anydate: () => { find.date = ''; store.set('sc_find', find); route(); },
   unpick: () => { picked.clear(); drawBoard(); drawAsk(); },
-  ask: () => { const ids = [...picked]; need(() => askBox(ids), 'Sign in to ask for a seat'); },
-  askone: () => need(() => askBox([current.id], { dir: current.dir }), 'Sign in to ask for a seat'),
+  ask: () => { const ids = [...picked]; need(() => askBox(ids)); },
+  askone: () => need(() => askBox([current.id], { dir: current.dir })),
   askbackup: () => { const b = current.backup; askBox(b.rides.map((r) => r.id), { dir: current.dir, hub: b.hub, seats: b.seats, bags: b.bags }); },
   postflight: (d) => {
     const f = mineFlights.find((x) => String(x.id) === d.id), t = new Date(f.suggest + 5.5 * 3600e3).toISOString();
@@ -630,15 +609,15 @@ const acts = {
     openBox(`<form class="gh-stack" id="g-form" novalidate><h1 id="box-title">WhatsApp group</h1><p>Only people you say yes to can see this link.</p>${input('g-url', 'Invite link', `name="url" type="url" placeholder="https://chat.whatsapp.com/…" value="${esc(current.waLink || '')}"`)}<div class="gh-row">${btn('Go back', 'close', {}, 'gh-btn--quiet fill')}<button class="gh-btn fill">Save the link</button></div></form>`);
     $('#g-form').onsubmit = (e) => { e.preventDefault(); run(e.submitter, async () => { await ride('group', { id: current.id, url: $('#g-url').value }); closeBox(); toast('Saved.'); route(); }); };
   },
-  write: writeBox,
+  write: () => need(writeBox),
   topic: (d) => { talk.topic = d.topic; route(); },
-  vote: (d, b) => run(null, async () => { const r = await forum('vote', { id: d.id }); b.setAttribute('aria-pressed', r.voted); b.querySelector('span').textContent = r.votes; }),
+  vote: (d, b) => need(() => run(null, async () => { const r = await forum('vote', { id: d.id }); b.setAttribute('aria-pressed', r.voted); b.querySelector('span').textContent = r.votes; })),
   solved: (d, b) => run(b, async () => redrawTopic(await forum('solved', { id: d.id }))),
   remove: async (d) => { if (await sure('Delete this?', "It disappears for everyone and can't be brought back.", 'Delete')) run(null, async () => { await forum('remove', { kind: d.kind, id: d.id }); toast('Deleted.'); if (d.kind === 'post') go('forum'); else route(); }); },
-  report: (d) => {
+  report: (d) => need(() => {
     openBox(`<form class="gh-stack" id="rep"><h1 id="box-title">Report this to our team</h1><div class="gh-field"><label for="rep-why">What's wrong?</label><textarea class="gh-input" name="reason" id="rep-why" maxlength="300"></textarea><div class="gh-hint">The person isn't told who reported them. If you feel unsafe right now, call 112.</div></div><div class="gh-row">${btn('Go back', 'close', {}, 'gh-btn--quiet fill')}<button class="gh-btn fill">Send report</button></div></form>`);
     $('#rep').onsubmit = (e) => { e.preventDefault(); run(e.submitter, async () => { await forum('report', { kind: d.kind, id: d.id, reason: $('#rep-why').value }); closeBox(); toast('Thanks. Our team will look at it.'); }); };
-  },
+  }),
 };
 document.addEventListener('click', (e) => {
   const b = e.target.closest('[data-act]');

@@ -9,7 +9,7 @@ Cab booking website for BITS Pilani students. It is ready to deploy on Vercel.
 | Home and booking | `/` | Book in four short steps with the fare shown as you go, fare table, how it works |
 | My booking | `/status` | Students enter their booking ID and phone number to see status and driver details, message you, or cancel |
 | TagAlong | `/tagalong` | Post a cab, find one, ask up to 3 at once, match flights, see the route and each person's share, chat with the people in your cab |
-| Forum | `/forum` | Questions, lost and found, tips and feedback, for BITS accounts only |
+| Forum | `/forum` | Questions, lost and found, tips and feedback. Anyone can read |
 | Admin | `/admin` | Password-protected dashboard: see all bookings, confirm, assign driver, set final fare, send WhatsApp confirmation, export CSV |
 
 How a booking works:
@@ -80,17 +80,16 @@ Vercel → project → **Settings → Domains** → add your domain (for example
 
 ---
 
-## Turn on TagAlong and the forum
+## TagAlong and the forum
 
-Both need to know that a person really is a BITS student, so they stay read-only (TagAlong) or closed (forum) until sign-in is set up.
+Both work as soon as the site is deployed. There is no sign-in. The first time someone posts a cab, asks for a seat, adds a flight or writes in the forum, they type their name and WhatsApp number. After that their browser remembers them.
 
-1. Go to console.cloud.google.com, open your project, then **APIs & Services → OAuth consent screen**. Choose **External**, add the app name, your email and `https://YOUR-SITE/privacy` as the privacy policy, and **publish** it. The basic name-and-email access used here is all it asks for.
-2. **Credentials → Create credentials → OAuth client ID → Web application.** Under **Authorised JavaScript origins** add your site, for example `https://cabsolutions.vercel.app`. No redirect address is needed.
-3. In Vercel → **Settings → Environment Variables** add:
-   - `GOOGLE_CLIENT_ID`: the ID you just got (it ends in `.apps.googleusercontent.com`)
-   - `SESSION_SECRET`: 24 or more random characters
-   - `TEAM_EMAILS` (optional): your team's BITS emails, separated by commas
-4. **Redeploy**, open `/tagalong` and sign in. The new database tables are created automatically, and existing bookings are not touched.
+What that means for you:
+
+- **Nobody is checked.** Anyone with the link can use TagAlong under any name. The host approves every person, and your team sees everyone's number in `/admin`, so call if something looks odd.
+- **It belongs to one browser.** On a new phone, or after clearing cookies, a student starts again and can't open their old cabs there. Hosts can still find their booking on `/status` with the booking ID and number.
+- A host's name shows only to people who have added their own name and number.
+- **Block person** in `/admin` stops that person, and new devices with the same number.
 
 ### How the fare works
 
@@ -108,7 +107,7 @@ The numbers are in `CARPOOL` in `lib/settings.js`. To add a meeting point, add a
 
 ## Turn on alerts
 
-Hosts and riders get an alert when someone asks, accepts, drops out or cancels, when your team confirms a cab, and when a flight or cab matches. Alerts always show on the site. Email and WhatsApp start once you add these in Vercel → **Settings → Environment Variables** and redeploy.
+Hosts and riders get an alert when someone asks, accepts, drops out or cancels, when your team confirms a cab, and when a flight or cab matches. Alerts always show on the site. Email (for students who add an address) and WhatsApp start once you add these in Vercel → **Settings → Environment Variables** and redeploy.
 
 **Email (about 5 minutes).** Use a Gmail address made for Cab Solutions. Turn on 2-Step Verification, then create an app password at myaccount.google.com/apppasswords. Add `SMTP_USER` (the address) and `SMTP_PASS` (the app password). Personal Gmail stops at about 500 emails a day.
 
@@ -164,7 +163,7 @@ api/          Server code (runs as Vercel Functions)
   status.js     student looks up / cancels a booking
   admin.js      admin list + update (needs ADMIN_PASSWORD)
   config.js     public fares and contact info
-  session.js    BITS sign-in
+  session.js    a student's name, number and alert choices
   carpools.js   post, find, ask, accept, chat, request the cab
   alerts.js     a student's alerts, and the team's test button
   forum.js      posts, replies, votes, reports
@@ -174,7 +173,7 @@ lib/
   settings.js   ← fares, routes, contact details (edit this)
   db.js         database connection + table setup
   maps.js       Google Maps calls (server side)
-  auth.js       checks Google sign-in and keeps the session
+  auth.js       remembers a student on their browser, without accounts
   alerts.js     sends alerts by email and WhatsApp
   flights.js    flight matching
   carpool.js    loads a shared cab and decides who may see what

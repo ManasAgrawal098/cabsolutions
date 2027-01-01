@@ -2,14 +2,13 @@
 //   DATABASE_URL=postgres://cabs:cabs@localhost:5432/cabs npm test
 import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import crypto from 'node:crypto';
 import { spawn } from 'node:child_process';
 import net from 'node:net';
 import pg from 'pg';
 
 const url = process.env.DATABASE_URL;
 if (!/localhost|127\.0\.0\.1/.test(url || '')) { console.log('Skipped: set DATABASE_URL to a local test database.'); process.exit(0); }
-Object.assign(process.env, { SESSION_SECRET: 'test-secret-test-secret-test-secret', ADMIN_PASSWORD: 'pw', DEV_LOGIN: '1',
+Object.assign(process.env, { ADMIN_PASSWORD: 'pw',
   SMTP_HOST: 'localhost', SMTP_PORT: '2526', SMTP_USER: 'cabs@example.com', SMTP_PASS: 'x' });
 const PORT = 3999, base = `http://localhost:${PORT}`;
 const db = new pg.Client({ connectionString: url });
@@ -38,6 +37,10 @@ before(async () => {
   await db.connect();
   await new Promise((r) => post.listen(2526, r));
   await db.query('DROP TABLE IF EXISTS alerts, flights, reports, votes, replies, posts, carpool_messages, carpool_riders, carpools, members, bookings, blocked_dates CASCADE');
+  // Start from the members table as it was with Google sign-in, so every test also covers the upgrade
+  await db.query(`CREATE TABLE members (id TEXT PRIMARY KEY, email TEXT NOT NULL, name TEXT NOT NULL, phone TEXT, woman BOOLEAN NOT NULL DEFAULT false,
+    alert_email BOOLEAN NOT NULL DEFAULT true, alert_whatsapp BOOLEAN NOT NULL DEFAULT true, banned BOOLEAN NOT NULL DEFAULT false, created_at TIMESTAMPTZ NOT NULL DEFAULT now());
+    INSERT INTO members (id, email, name) VALUES ('old-1', 'old@example.com', 'Old Student')`);
   server = spawn('node', ['dev-server.js'], { env: { ...process.env, PORT }, stdio: ['ignore', 'pipe', 'inherit'] });
   await new Promise((r) => server.stdout.once('data', r));
 });
@@ -52,47 +55,54 @@ class Person {
     return { status: res.status, ...(await res.json()) };
   }
   get(q) { return this.call(`/api/carpools?${new URLSearchParams(q)}`); }
-  do(action, b = {}) { return this.call('/api/carpools', 'POST', { action, phone: `98765432${10 + this.i}`, ...b }); }
+  do(action, b = {}) { return this.call('/api/carpools', 'POST', { action, ...b }); }
   forum(action, b = {}) { return this.call('/api/forum', 'POST', { action, ...b }); }
   team(path, b) { return this.call(path, 'POST', b, { 'x-admin-password': 'pw' }); }
 }
 const day = (n) => new Date(Date.now() + 5.5 * 3600e3 + n * 864e5).toISOString().slice(0, 10);
 const people = [];
+const NAMES = ['Sohum Chakraborty', 'Manas Agrawal', 'Priyanshi', 'Aarav Mehta', 'Isha Rao', 'Kabir Singh'];
+const details = (i) => ({ name: NAMES[i], phone: `98765432${10 + i}`, email: `f2025000${i}@pilani.bits-pilani.ac.in` });
+const idOf = async (i) => (await db.query('SELECT id FROM members WHERE phone = $1', [details(i).phone])).rows[0].id;
 const ok = (r) => { assert.equal(r.status, 200, r.error); return r; };
 const fails = (r, status, re) => { assert.equal(r.status, status, JSON.stringify(r).slice(0, 200)); if (re) assert.match(r.error, re); };
 const guest = new Person(9);
 const newRide = async (p, b = {}) => ok(await p.do('create', { dir: 'in', hub: 'airport', date: day(5), time: '14:00', vehicle: 'sedan', seats: 1, bags: 1, ...b })).id;
 const rowOf = async (host, id, name) => ok(await host.get({ view: 'ride', id })).ride.asks.find((a) => a.name.startsWith(name)).row;
 
-test('sign-in', async () => {
-  for (let i = 0; i < 6; i++) { const p = new Person(i); ok(await p.call('/api/session', 'POST', { person: `dev-${i}` })); people.push(p); }
-  assert.equal((await people[0].call('/api/session')).member.name, 'Sohum C.');
+test('a name and number is all it takes, and only this browser is remembered', async () => {
+  for (let i = 0; i < 6; i++) { const p = new Person(i); ok(await p.call('/api/session', 'POST', details(i))); people.push(p); }
+  const me = (await people[0].call('/api/session')).member;
+  assert.equal(me.name, 'Sohum C.'); assert.equal(me.phone, '9876543210');
   assert.equal((await guest.call('/api/session')).member, null);
   const forged = new Person(0); forged.cookie = people[0].cookie.replace(/.$/, (c) => (c === 'A' ? 'B' : 'A'));
   assert.equal((await forged.call('/api/session')).member, null);
-  fails(await guest.do('create'), 401);
+  fails(await guest.do('create'), 401, /name and WhatsApp number/);
   fails(await people[0].call('/api/carpools', 'POST', { action: 'create' }, { Origin: 'https://evil.example' }), 403);
+  // The key itself is never stored
+  const key = people[0].cookie.split('=')[1];
+  assert.equal((await db.query('SELECT 1 FROM members m WHERE m::text LIKE $1', [`%${key}%`])).rows.length, 0);
+  // Bad details are refused, and links can't be used as a name
+  const x = new Person(8);
+  for (const bad of [{ name: '' }, { name: 'A' }, { name: 'evil.com' }, { name: 'Call 98765' }, { phone: '12' }, { email: 'nope' }, { email: 'a@b.co,c@d.co' }]) fails(await x.call('/api/session', 'POST', { name: 'S.K. Sharma', phone: '9811111118', ...bad }), 400);
+  // Typing somebody's number on another phone never opens their cabs
+  ok(await x.call('/api/session', 'POST', { name: 'Someone Else', phone: '9876543210' }));
+  const other = await x.call('/api/session');
+  assert.equal(other.member.fullName, 'Someone Else'); assert.equal((await people[0].call('/api/session')).member.fullName, 'Sohum Chakraborty');
+  fails(await x.call('/api/session', 'POST', { name: 'Again', phone: '9811111118' }), 409);
+  // Change details, then be forgotten
+  const now = ok(await x.call('/api/session', 'PATCH', { name: 'S.K. Sharma', phone: '9811111118' })).member;
+  assert.equal(now.name, 'S.K. S.'); assert.equal(now.email, null);
+  ok(await x.call('/api/session', 'DELETE', {})); assert.equal((await x.call('/api/session')).member, null);
+  // One number can't be added on endless devices
+  let last; for (let i = 0; i < 7; i++) last = await new Person(8).call('/api/session', 'POST', { name: 'Many Devices', phone: '9811111117' });
+  fails(last, 429);
 });
 
-test('Google tokens: only signed, unexpired BITS accounts for our app pass', async () => {
-  const { verifyGoogle } = await import('../lib/auth.js');
-  const { publicKey, privateKey } = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 });
-  const jwk = { ...publicKey.export({ format: 'jwk' }), kid: 'k1' };
-  const make = (claims, key = privateKey) => {
-    const e = (o) => Buffer.from(JSON.stringify(o)).toString('base64url');
-    const t = `${e({ alg: 'RS256', kid: 'k1' })}.${e({ iss: 'https://accounts.google.com', aud: 'app', sub: '1', exp: Date.now() / 1000 + 60, email: 'f20250000@pilani.bits-pilani.ac.in', email_verified: true, hd: 'pilani.bits-pilani.ac.in', name: 'SOME STUDENT', ...claims })}`;
-    return `${t}.${crypto.sign('RSA-SHA256', Buffer.from(t), key).toString('base64url')}`;
-  };
-  const check = (t) => verifyGoogle(t, { clientId: 'app', getKeys: async () => [jwk] });
-  assert.equal((await check(make({}))).name, 'Some Student');
-  await assert.rejects(check(make({ aud: 'other-app' })), /didn't go through/);
-  await assert.rejects(check(make({ exp: 1 })), /didn't go through/);
-  await assert.rejects(check(make({ iss: 'evil' })), /didn't go through/);
-  await assert.rejects(check(make({ email: 'x@gmail.com', hd: undefined })), /BITS account/);
-  await assert.rejects(check(make({ hd: undefined })), /BITS account/);
-  await assert.rejects(check(make({ email: 'x@pilani.bits-pilani.ac.in.evil.com' })), /BITS account/);
-  await assert.rejects(check(make({}, crypto.generateKeyPairSync('rsa', { modulusLength: 2048 }).privateKey)), /didn't go through/);
-  await assert.rejects(check('a.b.c'), /didn't go through/);
+test('a database from the Google sign-in days is upgraded', async () => {
+  const cols = (await db.query(`SELECT column_name, is_nullable FROM information_schema.columns WHERE table_name = 'members' AND column_name IN ('email','key_hash')`)).rows;
+  assert.deepEqual(cols.map((c) => c.is_nullable), ['YES', 'YES']);
+  assert.equal((await db.query(`SELECT name FROM members WHERE id = 'old-1'`)).rows[0].name, 'Old Student');
 });
 
 test('the worked example, from posting to a confirmed cab', async () => {
@@ -182,7 +192,7 @@ test('ask 3 cabs in one tap; two hosts accept at the same moment and only one ge
   const rows = await Promise.all([rowOf(a, ids[0], 'Aarav'), rowOf(b, ids[1], 'Aarav'), rowOf(c, ids[2], 'Aarav')]);
   const res = await Promise.all([a.do('accept', { id: ids[0], row: rows[0] }), b.do('accept', { id: ids[1], row: rows[1] }), c.do('accept', { id: ids[2], row: rows[2] })]);
   assert.deepEqual(res.map((x) => x.status).sort(), [200, 409, 409]);
-  const live = await db.query(`SELECT state, count(*)::int n FROM carpool_riders WHERE member_id = 'dev-3' AND carpool_id = ANY($1) GROUP BY 1 ORDER BY 1`, [ids]);
+  const live = await db.query(`SELECT state, count(*)::int n FROM carpool_riders WHERE member_id = $2 AND carpool_id = ANY($1) GROUP BY 1 ORDER BY 1`, [ids, await idOf(3)]);
   assert.deepEqual(live.rows, [{ state: 'in', n: 1 }, { state: 'withdrawn', n: 2 }]);
   // That cab is cancelled → the other cabs come up as backups
   const won = res.findIndex((x) => x.status === 200);
@@ -213,9 +223,8 @@ test('rules at the door', async () => {
   const [a, b, c] = people;
   fails(await a.do('create', { dir: 'in', hub: 'airport', date: day(0), time: '00:01', vehicle: 'sedan' }), 400, /12 hours/);
   fails(await a.do('create', { dir: 'in', hub: 'mars', date: day(3), time: '10:00', vehicle: 'sedan' }), 400, /meeting point/);
-  fails(await a.do('create', { dir: 'in', hub: 'airport', date: day(3), time: '10:00', vehicle: 'sedan', phone: '12' }), 400, /10-digit/);
   fails(await a.do('create', { dir: 'in', hub: 'airport', date: day(12), time: '14:00', vehicle: 'sedan', womenOnly: true }), 400, /Only women can post/);
-  await db.query(`UPDATE carpool_riders SET state = 'withdrawn' WHERE member_id = 'dev-4' AND state = 'asked'`);
+  await db.query(`UPDATE carpool_riders SET state = 'withdrawn' WHERE member_id = $1 AND state = 'asked'`, [await idOf(4)]);
   const wid = await newRide(people[4], { date: day(12), womenOnly: true, woman: true });
   fails(await b.do('ask', { ids: [wid], hub: 'airport' }), 409, /women only/);
   assert.equal(ok(await b.get({ view: 'board', dir: 'in', women: 1 })).rides.every((x) => x.womenOnly), true);
@@ -288,9 +297,13 @@ test('WhatsApp alerts use the approved template; a failure never undoes the acti
 
 test('forum', async () => {
   const [a, b, c, d, e] = people;
-  fails(await guest.call('/api/forum'), 401);
+  fails(await guest.forum('post', { topic: 'tips', title: 'hello there', body: 'x' }), 401);
   const { post } = ok(await a.forum('post', { topic: 'lost', title: 'Left a blue bottle in the cab', body: 'Call me on +91 98765 43210\n<script>alert(1)</script>' }));
   assert.match(post.body, /\[number hidden\]/);
+  // Anyone can read, without numbers or emails
+  const open = ok(await guest.call('/api/forum')).posts; assert.equal(open[0].by.name, 'Sohum C.'); assert.equal(open[0].mine, false);
+  assert.ok(!/98765432|bits-pilani/.test(JSON.stringify(ok(await guest.call(`/api/forum?id=${post.id}`)))));
+  fails(await guest.forum('vote', { id: post.id }), 401);
   const t = ok(await b.forum('reply', { id: post.id, body: 'I have it!' }));
   assert.equal(t.replies.length, 1);
   assert.equal(ok(await b.forum('vote', { id: post.id })).votes, 1);
@@ -310,11 +323,11 @@ test('forum', async () => {
   assert.equal(ok(await guest.team('/api/forum', { team: 'reports' })).reports[0].count, 3);
   assert.equal(ok(await guest.team('/api/forum', { team: 'decide', kind: 'post', id: post.id, what: 'keep' })).reports.length, 0);
   assert.equal(ok(await e.call('/api/forum')).posts.length, 1);
-  // Blocking signs the person out for good
+  // Blocking stops the person, and their number on a new device
   ok(await b.forum('report', { kind: 'post', id: post.id }));
   ok(await guest.team('/api/forum', { team: 'decide', kind: 'post', id: post.id, what: 'block' }));
   fails(await a.forum('post', { topic: 'tips', title: 'hello again', body: 'x' }), 401);
-  fails(await a.call('/api/session', 'POST', { person: 'dev-0' }), 403);
+  fails(await new Person(0).call('/api/session', 'POST', details(0)), 403, /blocked/);
 });
 
 test('ordinary bookings still work', async () => {

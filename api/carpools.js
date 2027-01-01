@@ -1,7 +1,7 @@
 import { query, transaction } from '../lib/db.js';
 import { SETTINGS, VEHICLES, CARPOOL } from '../lib/settings.js';
 import {
-  handler, HttpError, getBody, clean, cleanText, normalisePhone, todayIST, addDays, newBookingId, istParts,
+  handler, HttpError, getBody, clean, cleanText, todayIST, addDays, newBookingId, istParts,
   notifyTeam, checkAdmin, maskPhones,
 } from '../lib/util.js';
 import { currentMember, requireMember, sameSite, card } from '../lib/auth.js';
@@ -29,14 +29,6 @@ function readPerson(b) {
   if (seats < 1 || seats > 6) throw new HttpError(400, 'Please choose between 1 and 6 seats.');
   if (bags > 10) throw new HttpError(400, 'That is a lot of bags. Please book your own cab.');
   return { hub: place, seats, bags, spot: clean(b.spot, 120) || null, note: cleanText(b.note, 300) || null };
-}
-
-/** Our team needs a number for everyone in a cab. Saved once, never shown to other students. */
-async function needPhone(q, me, given) {
-  const phone = given ? normalisePhone(given) : me.phone;
-  if (!phone) throw new HttpError(400, 'Please enter a valid 10-digit mobile number. Only our team sees it.');
-  if (phone !== me.phone) await q('UPDATE members SET phone = $2 WHERE id = $1', [me.id, phone]);
-  me.phone = phone;
 }
 
 /** Already sitting in another cab the same way around this time? */
@@ -86,7 +78,6 @@ const act = {
     const id = await transaction(async (q) => {
       await q('SELECT 1 FROM members WHERE id = $1 FOR NO KEY UPDATE', [me.id]);
       await stoppedDay(q, date);
-      await needPhone(q, me, b.phone);
       if (b.womenOnly === true && !(await needWoman(q, me, b.woman))) throw new HttpError(400, 'Only women can post a women-only cab. Please tick the box that says so.');
       const other = await clash(q, me.id, { dir, departAt });
       if (other) throw new HttpError(409, 'You already have a seat in a carpool this way around that time.');
@@ -122,7 +113,6 @@ const act = {
     const mail = [];
     const results = await transaction(async (q) => {
       await q('SELECT 1 FROM members WHERE id = $1 FOR NO KEY UPDATE', [me.id]);
-      await needPhone(q, me, b.phone);
       const out = [];
       for (const x of await loadRides(q, ids)) {
         const no = (error) => out.push({ id: x.c.id, ok: false, error });
@@ -388,7 +378,7 @@ async function syncBooking(q, id) {
 
 async function messages(id, me) {
   const rows = await query(
-    `SELECT g.*, m.name, m.email FROM (SELECT * FROM carpool_messages WHERE carpool_id = $1 AND NOT hidden ORDER BY id DESC LIMIT 200) g
+    `SELECT g.*, m.name FROM (SELECT * FROM carpool_messages WHERE carpool_id = $1 AND NOT hidden ORDER BY id DESC LIMIT 200) g
      LEFT JOIN members m ON m.id = g.member_id ORDER BY g.id`, [id]);
   return rows.map((g) => ({ id: g.id, body: g.body, at: g.created_at.getTime(), auto: !g.member_id, me: g.member_id === me.id, name: g.member_id ? card(g).name : null }));
 }
@@ -447,7 +437,7 @@ const views = {
 
   // Your cab fell through: the closest cabs the same way that can take you, up to 3
   async backup(req, me, p) {
-    if (!me) throw new HttpError(401, 'Please sign in with your BITS account first.');
+    if (!me) throw new HttpError(401, 'Please add your name and WhatsApp number first.');
     const x = await one(query, p.id);
     const r = x.riders.find((q) => q.member_id === me.id);
     if (!r) throw new HttpError(403, "You weren't in this cab.");
@@ -499,7 +489,7 @@ const team = {
 };
 
 // GET  /api/carpools?view=board|mine|ride|backup
-// POST /api/carpools {action, …}            → one of the actions above (signed in)
+// POST /api/carpools {action, …}            → one of the actions above (needs a name and number, see session.js)
 // POST /api/carpools {team: 'details'|…}    → needs the admin password
 export default handler(async (req, res) => {
   if (req.method === 'GET') {

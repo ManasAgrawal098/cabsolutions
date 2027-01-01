@@ -1,50 +1,38 @@
 import { query } from '../lib/db.js';
-import { handler, HttpError, getBody, normalisePhone } from '../lib/util.js';
-import { currentMember, requireMember, verifyGoogle, saveMember, startSession, endSession, signInReady, devLogin, sameSite, card } from '../lib/auth.js';
+import { handler, HttpError, getBody } from '../lib/util.js';
+import { currentMember, requireMember, readDetails, addMember, remember, forget, sameSite, card } from '../lib/auth.js';
+import { channels } from '../lib/alerts.js';
 
-// Made-up students for local testing only (DEV_LOGIN=1, never on Vercel)
-const DEV = ['Sohum Chakraborty', 'Manas Agrawal', 'Priyanshi', 'Aarav Mehta', 'Isha Rao', 'Kabir Singh'];
-const devUser = (i) => ({ id: `dev-${i}`, email: `f2025000${i}@pilani.bits-pilani.ac.in`, name: DEV[i] });
+const mine = (m) => (m ? { ...card(m), fullName: m.name, email: m.email, phone: m.phone, woman: m.woman, alertEmail: m.alert_email, alertWhatsapp: m.alert_whatsapp } : null);
 
-const mine = (m) => (m ? { ...card(m), fullName: m.name, email: m.email, phone: m.phone, id: m.id, woman: m.woman, alertEmail: m.alert_email, alertWhatsapp: m.alert_whatsapp } : null);
-
-// GET    /api/session                 → who is signed in, and how to sign in
-// POST   {credential}                 → sign in with Google
-// PATCH  {phone, alertEmail, alertWhatsapp, woman} → change any of these
-// DELETE                              → sign out
+// GET    /api/session                 → who this browser belongs to, and which alerts we can send
+// POST   {name, phone, email}         → remember me on this browser
+// PATCH  {name, phone, email}         → change my details
+// PATCH  {alertEmail, alertWhatsapp, woman} → change any of these
+// DELETE                              → forget me on this browser
 export default handler(async (req, res) => {
   if (req.method === 'GET') {
-    const m = signInReady() || devLogin() ? await currentMember(req) : null;
+    const m = await currentMember(req);
     const unseen = m ? (await query('SELECT count(*)::int n FROM alerts WHERE member_id = $1 AND NOT seen', [m.id]))[0].n : 0;
-    return res.status(200).json({
-      unseen, member: mine(m), ready: signInReady(), clientId: process.env.GOOGLE_CLIENT_ID || null,
-      people: devLogin() ? DEV.map((name, i) => ({ id: `dev-${i}`, name })) : undefined,
-    });
+    if (m) remember(req, res);
+    return res.status(200).json({ unseen, member: mine(m), channels: channels() });
   }
   sameSite(req);
   const b = getBody(req);
   if (req.method === 'POST') {
-    let who;
-    if (b.person != null) {
-      const i = Number(String(b.person).replace('dev-', ''));
-      if (!devLogin() || !DEV[i]) throw new HttpError(403, 'Not available.');
-      who = devUser(i);
-    } else who = await verifyGoogle(b.credential);
-    const m = await saveMember(who);
-    startSession(res, m.id);
-    return res.status(200).json({ member: mine(m) });
+    if (await currentMember(req)) throw new HttpError(409, 'This device already has your details.');
+    return res.status(200).json({ member: mine(await addMember(res, await readDetails(b))) });
   }
   if (req.method === 'PATCH') {
     const m = await requireMember(req);
-    const phone = b.phone == null ? m.phone : normalisePhone(b.phone);
-    if (b.phone != null && !phone) throw new HttpError(400, 'Please enter a valid 10-digit mobile number.');
+    const d = b.name != null || b.phone != null ? await readDetails({ name: b.name ?? m.name, phone: b.phone ?? m.phone, email: b.email ?? m.email }, m) : m;
     const flag = (v, old) => (typeof v === 'boolean' ? v : old);
-    const [row] = await query('UPDATE members SET phone = $2, alert_email = $3, alert_whatsapp = $4, woman = $5 WHERE id = $1 RETURNING *',
-      [m.id, phone, flag(b.alertEmail, m.alert_email), flag(b.alertWhatsapp, m.alert_whatsapp), flag(b.woman, m.woman)]);
+    const [row] = await query('UPDATE members SET name = $2, phone = $3, email = $4, alert_email = $5, alert_whatsapp = $6, woman = $7 WHERE id = $1 RETURNING *',
+      [m.id, d.name, d.phone, d.email, flag(b.alertEmail, m.alert_email), flag(b.alertWhatsapp, m.alert_whatsapp), flag(b.woman, m.woman)]);
     return res.status(200).json({ member: mine(row) });
   }
   if (req.method === 'DELETE') {
-    endSession(res);
+    forget(res);
     return res.status(200).json({ member: null });
   }
   throw new HttpError(405, 'Method not allowed.');

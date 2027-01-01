@@ -1,15 +1,15 @@
 import { query, transaction } from '../lib/db.js';
 import { handler, HttpError, getBody, clean, cleanText, maskPhones, checkAdmin } from '../lib/util.js';
-import { requireMember, sameSite, card } from '../lib/auth.js';
+import { currentMember, requireMember, sameSite, card } from '../lib/auth.js';
 
 export const TOPICS = ['rides', 'lost', 'tips', 'feedback', 'general'];
-const HIDE_AT = 3; // reports from this many different students hide something until the team looks
+const HIDE_AT = 3; // reports from this many different phone numbers hide something until the team looks
 
 const own = (me, row) => Boolean(me && row.member_id === me.id);
 const num = (v) => { const n = Number(v); return Number.isSafeInteger(n) && n > 0 ? n : 0; };
 const n = async (sql, params) => (await query(sql, params))[0].n;
 
-const POST_SQL = `SELECT p.*, m.name, m.email,
+const POST_SQL = `SELECT p.*, m.name,
     (SELECT count(*)::int FROM replies r WHERE r.post_id = p.id AND NOT r.hidden AND NOT r.deleted) AS replies,
     (SELECT count(*)::int FROM votes v WHERE v.post_id = p.id) AS votes,
     EXISTS (SELECT 1 FROM votes v WHERE v.post_id = p.id AND v.member_id = $1) AS voted
@@ -20,10 +20,10 @@ const view = (me, p) => ({
 });
 
 async function thread(me, id) {
-  const [p] = await query(`${POST_SQL} WHERE p.id = $2 AND NOT p.hidden AND NOT p.deleted`, [me.id, num(id)]);
+  const [p] = await query(`${POST_SQL} WHERE p.id = $2 AND NOT p.hidden AND NOT p.deleted`, [me?.id ?? null, num(id)]);
   if (!p) throw new HttpError(404, 'This post was removed.');
   const rows = await query(
-    `SELECT r.*, m.name, m.email FROM replies r JOIN members m ON m.id = r.member_id WHERE r.post_id = $1 AND NOT r.hidden AND NOT r.deleted ORDER BY r.id LIMIT 500`, [p.id]);
+    `SELECT r.*, m.name FROM replies r JOIN members m ON m.id = r.member_id WHERE r.post_id = $1 AND NOT r.hidden AND NOT r.deleted ORDER BY r.id LIMIT 500`, [p.id]);
   return { post: view(me, p), replies: rows.map((r) => ({ id: r.id, body: r.body, by: card(r), at: r.created_at.getTime(), mine: own(me, r), author: r.member_id === p.member_id })) };
 }
 
@@ -77,7 +77,7 @@ const act = {
       if (!found.length) throw new HttpError(404, 'That is already gone.');
       const key = kind === 'carpool' ? id : String(num(id));
       await q('INSERT INTO reports (kind, target_id, member_id, reason) VALUES ($1,$2,$3,$4) ON CONFLICT DO NOTHING', [kind, key, me.id, reason]);
-      const [c] = await q('SELECT count(*)::int n FROM reports WHERE kind = $1 AND target_id = $2 AND NOT resolved', [kind, key]);
+      const [c] = await q('SELECT count(DISTINCT m.phone)::int n FROM reports r JOIN members m ON m.id = r.member_id WHERE r.kind = $1 AND r.target_id = $2 AND NOT r.resolved', [kind, key]);
       if (c.n >= HIDE_AT && kind !== 'carpool') await q(`UPDATE ${table} SET hidden = true WHERE id = $1`, [num(id)]);
     });
     return {};
@@ -97,12 +97,12 @@ const team = {
     for (const r of rows) {
       const [t] = await query(TEXT_SQL[r.kind], [r.target_id]);
       if (!t) continue;
-      const [m] = await query('SELECT name, email, banned FROM members WHERE id = $1', [t.member_id]);
-      out.push({ kind: r.kind, id: r.target_id, count: r.n, reasons: r.reasons, text: t.text, hidden: t.hidden, name: m?.name, email: m?.email, banned: m?.banned });
+      const [m] = await query('SELECT name, phone, banned FROM members WHERE id = $1', [t.member_id]);
+      out.push({ kind: r.kind, id: r.target_id, count: r.n, reasons: r.reasons, text: t.text, hidden: t.hidden, name: m?.name, phone: m?.phone, banned: m?.banned });
     }
     return { reports: out };
   },
-  // what: hide | keep | block (block also hides, and signs the person out for good)
+  // what: hide | keep | block (block also hides, and stops that person, and new devices with their number, for good)
   async decide(b) {
     const table = { post: 'posts', reply: 'replies', message: 'carpool_messages' }[b.kind];
     const id = clean(b.id, 20);
@@ -121,15 +121,16 @@ const team = {
   },
 };
 
+// Anyone can read. Writing, voting and reporting need a name and number (see session.js).
 // GET  /api/forum?topic=&sort=new|top&q=   → posts
 // GET  /api/forum?id=12                    → one post with replies
 // POST /api/forum {action, …}  or {team, …} with the admin password
 export default handler(async (req, res) => {
   if (req.method === 'GET') {
     const p = req.query || {};
-    const me = await requireMember(req);
+    const me = await currentMember(req);
     if (p.id) return res.status(200).json(await thread(me, p.id));
-    const params = [me.id];
+    const params = [me?.id ?? null];
     const where = ['NOT p.hidden', 'NOT p.deleted'];
     if (TOPICS.includes(p.topic)) { params.push(p.topic); where.push(`p.topic = $${params.length}`); }
     if (clean(p.q)) { params.push(`%${clean(p.q, 60).replace(/[\\%_]/g, '\\$&')}%`); where.push(`(p.title ILIKE $${params.length} OR p.body ILIKE $${params.length})`); }
