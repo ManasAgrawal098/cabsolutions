@@ -1,8 +1,9 @@
 // Booking a whole cab: one card on the sky, four short steps. The sky follows the time you pick.
 (async function () {
+  const DEAL = '<p class="deal">25% cheaper than other vendors</p>';
   const form = $('#booking-form'), scene = $('#scene');
   form.addEventListener('submit', (e) => e.preventDefault()); // never let the browser submit it itself
-  form.innerHTML = '<h1>Hop in. Where are we going?</h1><div class="gh-stack" role="status" aria-label="Loading"><span class="gh-sk" style="height:62px"></span><span class="gh-sk" style="height:62px"></span><span class="gh-sk" style="height:62px"></span></div>';
+  form.innerHTML = `<h1>Hop in. Where are we going?</h1>${DEAL}<div class="gh-stack" role="status" aria-label="Loading"><span class="gh-sk" style="height:62px"></span><span class="gh-sk" style="height:62px"></span><span class="gh-sk" style="height:62px"></span></div>`;
   api('/api/session').then((s) => showCount(s.unseen)).catch(() => {});
   let cfg;
   try { cfg = await getConfig(); } catch {
@@ -26,7 +27,7 @@
   const placeField = (id, label, attrs) => `<div class="gh-field ac"><label for="${id}">${label}</label><input class="gh-input" name="${id}" id="${id}" autocomplete="off" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="${id}-list" ${attrs}><ul class="ac-list" id="${id}-list" role="listbox"></ul></div>`;
   const back = (n) => `<div class="back"><button type="button" class="gh-round gh-round--s" data-go="${n}" aria-label="Back">${icon('back')}</button><span class="gh-muted" data-so-far></span></div>`;
   form.innerHTML = `
-    <section class="gh-stack" data-s="1"><h1 tabindex="-1">Hop in. Where are we going?</h1>
+    <section class="gh-stack" data-s="1"><h1 tabindex="-1">Hop in. Where are we going?</h1>${DEAL}
       ${choice('way', [['out', 'From Pilani'], ['in', 'To Pilani']], 'out', { label: 'Direction' })}
       <div class="gh-stack" id="signs" style="gap:12px"></div></section>
     <section class="gh-stack" data-s="other" hidden>${back(1)}<h1 tabindex="-1">Where to?</h1>
