@@ -1,394 +1,267 @@
+// Booking a whole cab: one card on the sky, four short steps. The sky follows the time you pick.
 (async function () {
-  const form = $('#booking-form');
-  // Never let the browser submit the form itself (even before fares load)
-  form.addEventListener('submit', (e) => e.preventDefault());
-  const routeSel = $('#routeId');
-  const errBox = $('#form-error');
+  const form = $('#booking-form'), scene = $('#scene');
+  form.addEventListener('submit', (e) => e.preventDefault()); // never let the browser submit it itself
+  form.innerHTML = '<h1>Hop in. Where are we going?</h1><div class="gh-stack" role="status" aria-label="Loading"><span class="gh-sk" style="height:62px"></span><span class="gh-sk" style="height:62px"></span><span class="gh-sk" style="height:62px"></span></div>';
+  api('/api/session').then((s) => showCount(s.unseen)).catch(() => {});
   let cfg;
-
-  try {
-    cfg = await getConfig();
-  } catch (e) {
-    errBox.textContent = 'Could not load fares. Please refresh the page.';
-    errBox.classList.add('show');
+  try { cfg = await getConfig(); } catch {
+    form.innerHTML = `<h1>The fares didn't load</h1>${note('bad', 'Check your connection', 'Then load the page again.')}<a class="gh-btn" href="/">Try again</a>`;
     return;
   }
 
-  // Fares table
-  $('#fares-table tbody').innerHTML = cfg.routes
-    .map((r) => `<tr><td>${esc(r.label)}</td>
-      <td class="num">${r.sedan == null ? '<span class="na">On request</span>' : rupees(r.sedan)}</td>
-      <td class="num">${r.ertiga == null ? '<span class="na">On request</span>' : rupees(r.ertiga)}</td></tr>`)
-    .join('');
-  for (const [v, r] of Object.entries(cfg.perKmRates)) { const el = $(`#perkm-${v}`); if (el) el.textContent = `₹${r}/km`; }
-  $('#perkm-sub').textContent = cfg.tollsExtra ? 'per km, plus tolls' : 'per km';
+  /* ── Fares and sharing, under the sky ── */
+  const price = (r, v) => (r[v] == null ? 'On request' : rupees(r[v]));
+  $('#fares-table tbody').innerHTML = cfg.routes.map((r) => `<tr><th>${esc(r.from)} to ${esc(r.to)}</th><td class="num">${price(r, 'sedan')}</td><td class="num">${price(r, 'ertiga')}</td></tr>`).join('')
+    + `<tr><th>Anywhere else${cfg.tollsExtra ? '<br><span class="gh-small gh-muted">plus tolls</span>' : ''}</th>${['sedan', 'ertiga'].map((v) => `<td class="num" style="white-space:normal">${cfg.baseFare ? `₹${cfg.baseFare} + ` : ''}<span style="white-space:nowrap">₹${cfg.perKmRates[v]} a km</span></td>`).join('')}</tr>`;
+  const sample = cfg.routes.find((r) => r.sedan != null);
+  if (sample) {
+    $('#fall-text').textContent = `${sample.from} to ${sample.to} in a Sedan, for each number of people in it.`;
+    $('#fall').innerHTML = shareFall(sample.sedan, [1, 2, 3, 4]);
+  }
 
-  // Route dropdown
-  routeSel.innerHTML =
-    '<option value="">Choose where you are going</option>' +
-    cfg.routes.map((r) => `<option value="${r.id}">${esc(r.label)}</option>`).join('') +
-    `<option value="${cfg.otherRouteId}">Other destination (from ₹${Math.min(...Object.values(cfg.perKmRates))}/km${tollsText(cfg)})</option>`;
+  /* ── The card ── */
+  const saved = store.get('sc_student') || {};
+  const field = (id, label, attrs = '', opt = false, hint = '') => `<div class="gh-field"><label for="${id}">${label}${opt ? ' <span class="opt">(optional)</span>' : ''}</label><input class="gh-input" name="${id}" id="${id}" value="${esc(saved[id] || '')}" ${attrs}>${hint ? `<div class="gh-hint">${hint}</div>` : ''}</div>`;
+  const placeField = (id, label, attrs) => `<div class="gh-field ac"><label for="${id}">${label}</label><input class="gh-input" name="${id}" id="${id}" autocomplete="off" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="${id}-list" ${attrs}><ul class="ac-list" id="${id}-list" role="listbox"></ul></div>`;
+  const back = (n) => `<div class="back"><button type="button" class="gh-round gh-round--s" data-go="${n}" aria-label="Back">${icon('back')}</button><span class="gh-muted" data-so-far></span></div>`;
+  form.innerHTML = `
+    <section class="gh-stack" data-s="1"><h1 tabindex="-1">Hop in. Where are we going?</h1>
+      ${choice('way', [['out', 'From Pilani'], ['in', 'To Pilani']], 'out', { label: 'Direction' })}
+      <div class="gh-stack" id="signs" style="gap:12px"></div></section>
+    <section class="gh-stack" data-s="other" hidden>${back(1)}<h1 tabindex="-1">Where to?</h1>
+      ${placeField('pickup', 'From', 'placeholder="e.g. BITS Pilani"')}${placeField('dropoff', 'To', 'placeholder="Start typing, e.g. Hisar"')}
+      <div id="estimate" aria-live="polite"></div>
+      <div class="gh-field" id="km-wrap"><label for="distanceKm">About how many km?</label><input class="gh-input" name="distanceKm" id="distanceKm" type="number" min="1" max="2000" inputmode="numeric" placeholder="e.g. 95"><div class="gh-hint">We confirm the exact fare.</div></div>
+      <div data-err></div><button class="gh-btn">Pick a time</button></section>
+    <section class="gh-stack" data-s="2" hidden>${back(1)}<h1 tabindex="-1" id="when-h">When do you leave?</h1>
+      <div class="gh-stack" id="when"></div><div data-err></div><button class="gh-btn">Pick a car</button></section>
+    <section class="gh-stack" data-s="3" hidden>${back(2)}<h1 tabindex="-1">Which car?</h1>
+      <div id="cars"></div>${stepper('passengers', 'People going', 1, 1, 4, 'passengers')}
+      <p class="gh-hint" id="each"></p><div data-err></div><button class="gh-btn">Add your details</button></section>
+    <section class="gh-stack" data-s="4" hidden>${back(3)}
+      <div><div class="gh-lab" id="fare-lab">Your cab</div><span class="gh-pay" id="fare-amt"></span><p class="gh-muted" id="fare-note" style="margin-top:8px"></p></div>
+      <h2 tabindex="-1">Who's travelling?</h2>
+      ${field('name', 'Full name', 'autocomplete="name"')}
+      ${field('phone', 'WhatsApp number', 'type="tel" inputmode="tel" autocomplete="tel" placeholder="10-digit mobile"', false, 'Only our team sees this. We confirm your cab here.')}
+      ${field('pickupNote', 'Exact pickup spot or flight', 'placeholder="e.g. Bhagirath Bhawan, or AI 473 at 2:20 PM"', true)}
+      <details ${saved.bitsId || saved.email ? 'open' : ''}><summary>Add an email, BITS ID or a note</summary><div class="gh-stack">
+        ${field('email', 'Email', 'type="email" autocomplete="email"', true)}${field('bitsId', 'BITS ID', 'placeholder="2024A7PS0123P"', true)}
+        <div class="gh-field"><label for="notes">Anything else? <span class="opt">(optional)</span></label><textarea class="gh-input" name="notes" id="notes" placeholder="Luggage, stops on the way"></textarea></div></div></details>
+      <div class="hp" aria-hidden="true"><label>Website<input name="website" tabindex="-1" autocomplete="off"></label></div>
+      <div data-err></div><button class="gh-btn" id="submit-btn">Request this cab</button>
+      <p class="gh-hint">Our team confirms every booking on WhatsApp, with your driver's details and how to pay.</p></section>`;
 
-  // Vehicle cards
-  $('#vehicle-pick').innerHTML = Object.entries(cfg.vehicles)
-    .map(([key, v], i) => `
-      <div>
-        <input type="radio" name="vehicle" id="v-${key}" value="${key}" ${i === 0 ? 'checked' : ''}>
-        <label for="v-${key}">
-          <div class="v-name">${esc(v.label)}</div>
-          <div class="v-meta">${esc(v.seatsLabel)} · up to ${v.maxPassengers} passengers</div>
-          <div class="v-price" id="vp-${key}">—</div>
-        </label>
-      </div>`)
-    .join('');
+  const f = form.elements;
+  const now = { step: '1', routeId: '', vehicle: 'sedan' };
+  const isOther = () => now.routeId === cfg.otherRouteId;
+  const route = () => cfg.routes.find((r) => r.id === now.routeId);
+  const when = dayAndSun($('#when'), cfg);
+  const short = (place) => place.split(',')[0].trim();
 
-  const dateInput = $('#travelDate');
-  dateInput.min = cfg.minDate;
-  dateInput.max = cfg.maxDate;
-
-  // Pickup must be at least N hours from now (India time)
-  const noticeHours = cfg.minNoticeHours || 0;
-  const istParts = (ms) => {
-    const p = Object.fromEntries(new Intl.DateTimeFormat('en-GB', {
-      timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false,
-    }).formatToParts(new Date(ms)).map((x) => [x.type, x.value]));
-    return { date: `${p.year}-${p.month}-${p.day}`, time: `${p.hour === '24' ? '00' : p.hour}:${p.minute}` };
+  /* Step 1: road signs */
+  function drawSigns() {
+    const way = f.way.value, list = cfg.routes.filter((r) => (way === 'in' ? /pilani/i.test(r.to) : /pilani/i.test(r.from)));
+    $('#signs').innerHTML = list.map((r) => `<button type="button" class="gh-sign" data-route="${r.id}"><span>${esc(way === 'in' ? r.from : r.to)}<small>${r.sedan == null ? 'We share the fare on WhatsApp' : `${rupees(Math.round(r.sedan / cfg.vehicles.sedan.maxPassengers))} each for ${cfg.vehicles.sedan.maxPassengers}`}</small></span><b>${price(r, 'sedan')}</b></button>`).join('')
+      + `<button type="button" class="gh-sign gh-sign--other" data-route="${cfg.otherRouteId}"><span>Anywhere else<small>${cfg.baseFare ? `₹${cfg.baseFare} + ` : ''}₹${cfg.perKmRates.sedan} a km${cfg.tollsExtra ? ', plus tolls' : ''}</small></span><b>${icon('next')}</b></button>`;
+  }
+  f.way.addEventListener('change', drawSigns);
+  drawSigns();
+  $('#signs').onclick = (e) => {
+    const b = e.target.closest('[data-route]');
+    if (!b) return;
+    now.routeId = b.dataset.route;
+    if (isOther()) {
+      // Swap the ends when the direction changes, but keep what the student typed
+      const home = cfg.defaultPickup || '', a = $('#pickup'), z = $('#dropoff');
+      if (f.way.value === 'in' && a.value === home) { a.value = z.value; z.value = home; } else if (f.way.value === 'out' && z.value === home) { z.value = a.value; a.value = home; } else if (!a.value && !z.value) (f.way.value === 'in' ? z : a).value = home;
+      requestEstimate(0);
+    }
+    scene.boost?.(0.9);
+    go(isOther() ? 'other' : '2');
   };
-  const earliest = () => istParts(Date.now() + noticeHours * 3600e3);
-  function tooSoonMessage(date, time) {
-    if (!noticeHours || !date) return '';
-    const e = earliest();
-    if (date > e.date || (date === e.date && (!time || time >= e.time))) return '';
-    return `Bookings need at least ${noticeHours} hours' notice. The earliest pickup you can book now is ${niceDate(e.date)}, ${niceTime(e.time)}.`;
-  }
-  function showEarliest() {
-    if (!noticeHours) return;
-    const e = earliest();
-    if (dateInput.min < e.date) dateInput.min = e.date;
-    $('#time-hint').textContent = `Earliest pickup: ${niceDate(e.date)}, ${niceTime(e.time)} (${noticeHours} hours from now)`;
-  }
-  showEarliest();
-  setInterval(showEarliest, 60_000);
 
-  // Days the team has closed for new bookings
-  const closedDays = new Map((cfg.blockedDates || []).map((x) => [x.travel_date, x.reason]));
-  function closedMessage(date) {
-    if (!closedDays.has(date)) return '';
-    const reason = closedDays.get(date);
-    return `Sorry, bookings are closed for ${niceDate(date, { weekday: 'long', day: 'numeric', month: 'long' })}.${reason ? ` ${reason}` : ''} Please pick another date or message us on WhatsApp.`;
+  /* Moving between steps */
+  function soFar() {
+    const bits = [];
+    if (now.routeId) bits.push(isOther() ? `${short(f.pickup.value) || '…'} to ${short(f.dropoff.value) || '…'}` : `${route().from} to ${route().to}`);
+    if (['3', '4'].includes(now.step)) bits.push(`${niceDate(when.date)}, ${niceTime(when.time)}`);
+    if (now.step === '4') bits.push(`${cfg.vehicles[now.vehicle].label}, ${plural(Number(f.passengers.value))}`);
+    $$('[data-so-far]').forEach((el) => { el.textContent = bits.join('. '); });
   }
-  const checkWhen = () => {
-    const msg = closedMessage(dateInput.value) || tooSoonMessage(dateInput.value, $('#travelTime').value);
-    errBox.textContent = msg;
-    errBox.classList.toggle('show', Boolean(msg));
+  const plural = (n) => `${n} ${n === 1 ? 'person' : 'people'}`;
+  function go(step, quiet = false) {
+    now.step = String(step);
+    $$('[data-s]', form).forEach((s) => { s.hidden = s.dataset.s !== now.step; });
+    $$('[data-err]', form).forEach((el) => { el.innerHTML = ''; });
+    $('[data-s="2"] [data-go]', form).dataset.go = isOther() ? 'other' : '1';
+    $('#when-h').textContent = !isOther() && /airport/i.test(route()?.from || '') ? 'When should we pick you up?' : 'When do you leave?';
+    draw();
+    if (quiet) return;
+    $(`[data-s="${now.step}"] [tabindex="-1"]`, form).focus({ preventScroll: true });
+    if (form.getBoundingClientRect().top < 0) form.scrollIntoView({ block: 'start' });
+  }
+  form.addEventListener('click', (e) => { const b = e.target.closest('[data-go]'); if (b) go(b.dataset.go); });
+  const fail = (msg, el) => {
+    $(`[data-s="${now.step}"] [data-err]`, form).innerHTML = note('bad', esc(msg), '', 'role="alert"');
+    if (el) { el.setAttribute('aria-invalid', 'true'); el.focus(); el.addEventListener('input', () => el.removeAttribute('aria-invalid'), { once: true }); }
   };
-  $('#travelTime').addEventListener('change', checkWhen);
-  dateInput.addEventListener('change', () => {
-    const msg = closedMessage(dateInput.value) || tooSoonMessage(dateInput.value, $('#travelTime').value);
-    errBox.textContent = msg;
-    errBox.classList.toggle('show', Boolean(msg));
-  });
 
-  // Remember details from last time
-  const saved = store.get('sc_student');
-  if (saved) for (const k of ['name', 'bitsId', 'phone', 'email']) if (saved[k]) form.elements[k].value = saved[k];
-
-  const vehicle = () => form.elements.vehicle.value;
-
-  // ── "Other destination": Google Maps place search + distance estimate ──
+  /* ── "Anywhere else": place search and distance ── */
   const est = { state: 'idle', data: null, token: 0 };
   const picked = { pickup: null, dropoff: null }; // { label, placeId } chosen from suggestions
-
-  function fareForKm(km, v) {
-    const step = cfg.roundFareTo || 1;
-    return Math.round((km * (cfg.chargeReturnKm ? 2 : 1) * cfg.perKmRates[v]) / step) * step;
-  }
-
-  function placeFor(key) {
-    const text = $(`#${key}`).value.trim();
-    const p = picked[key];
-    return p && p.label === text ? { text, placeId: p.placeId } : { text, placeId: '' };
-  }
-
-  function fmtDuration(min) {
-    if (!min) return '';
-    const h = Math.floor(min / 60), m = min % 60;
-    return h ? `${h} h${m ? ` ${m} min` : ''}` : `${m} min`;
-  }
-
+  const fareForKm = (km, v) => { const step = cfg.roundFareTo || 1; return Math.round(((cfg.baseFare || 0) + km * (cfg.chargeReturnKm ? 2 : 1) * cfg.perKmRates[v]) / step) * step; };
+  const placeFor = (key) => { const text = $(`#${key}`).value.trim(), p = picked[key]; return p && p.label === text ? { text, placeId: p.placeId } : { text, placeId: '' }; };
+  const fmtDuration = (min) => { const h = Math.floor(min / 60), m = min % 60; return h ? `${h} h${m ? ` ${m} min` : ''}` : `${m} min`; };
   function renderEstimate() {
-    const box = $('#estimate');
-    box.className = 'full estimate';
-    if (est.state === 'idle') { box.classList.add('hidden'); return; }
-    if (est.state === 'loading') { box.classList.add('loading'); box.textContent = 'Finding the distance on Google Maps…'; return; }
-    if (est.state === 'err') { box.classList.add('err'); box.textContent = est.error; return; }
     const d = est.data;
-    box.innerHTML = `
-      <div class="e-route">
-        <span class="e-kicker">BY ROAD</span>
-        <b>${esc($('#pickup').value.split(',')[0])} → ${esc($('#dropoff').value.split(',')[0])}</b>
-        <div class="e-stats">
-          <div><span>Distance</span><b>${d.km} km</b></div>
-          ${d.minutes ? `<div><span>Drive time</span><b>${fmtDuration(d.minutes)}</b></div>` : ''}
-        </div>
-      </div>
-      <div class="e-price">
-        <span>Approx. fare · ${esc(cfg.vehicles[vehicle()].label)}</span>
-        <b>${rupees(d.fares[vehicle()])}${cfg.tollsExtra ? '<small> + tolls</small>' : ''}</b>
-      </div>
-      <p class="e-note">This is an estimate. We'll confirm the exact price on WhatsApp after you request, based on demand and availability with our cab partners.</p>`;
+    $('#estimate').innerHTML = est.state === 'loading' ? note('wait', 'Finding the distance…') : est.state === 'err' ? note('bad', esc(est.error), 'Type the distance below and carry on.')
+      : est.state === 'ok' ? note('', `${d.km} km by road${d.minutes ? `, about ${fmtDuration(d.minutes)}` : ''}`, `About ${rupees(d.fares.sedan)} in a Sedan or ${rupees(d.fares.ertiga)} in an Ertiga${cfg.tollsExtra ? ', plus tolls' : ''}.`) : '';
+    // The km box shows without Google Maps, or when the lookup failed
+    $('#km-wrap').hidden = cfg.mapsEnabled && est.state !== 'err';
   }
-
   let estTimer;
   function requestEstimate(delay = 400) {
     clearTimeout(estTimer);
-    if (!cfg.mapsEnabled || routeSel.value !== cfg.otherRouteId) return;
+    if (!cfg.mapsEnabled || !isOther()) return;
     const from = placeFor('pickup'), to = placeFor('dropoff');
-    if (from.text.length < 3 || to.text.length < 3) { est.state = 'idle'; renderEstimate(); update(); return; }
+    if (from.text.length < 3 || to.text.length < 3) { est.state = 'idle'; renderEstimate(); return; }
     const key = JSON.stringify([from, to]);
     if ((est.state === 'ok' || est.state === 'loading') && est.key === key) return; // nothing changed
     estTimer = setTimeout(async () => {
       const token = ++est.token;
-      est.key = key;
-      est.state = 'loading'; renderEstimate(); update();
+      Object.assign(est, { key, state: 'loading' }); renderEstimate();
       try {
-        const q = new URLSearchParams({ from: from.text, fromId: from.placeId, to: to.text, toId: to.placeId });
-        const data = await api(`/api/estimate?${q}`);
+        const data = await api(`/api/estimate?${new URLSearchParams({ from: from.text, fromId: from.placeId, to: to.text, toId: to.placeId })}`);
         if (token !== est.token) return;
         Object.assign(est, { state: 'ok', data });
       } catch (e) {
         if (token !== est.token) return;
         Object.assign(est, { state: 'err', data: null, error: e.message });
       }
-      renderEstimate(); update();
+      renderEstimate(); draw();
     }, delay);
   }
-
   function setupAutocomplete(key) {
-    const input = $(`#${key}`);
-    const list = $(`#${key}-list`);
-    let items = [], active = -1, timer, reqNo = 0;
-
+    const input = $(`#${key}`), list = $(`#${key}-list`);
+    let items = [], active = -1, timer, reqNo = 0, hint = '';
     const close = () => { list.classList.remove('show'); input.setAttribute('aria-expanded', 'false'); active = -1; };
-    let note = '';
-    const draw = () => {
-      list.innerHTML = items.length
-        ? items.map((p, i) => `<li role="option" data-i="${i}" aria-selected="${i === active}"><b>${esc(p.main)}</b><span>${esc(p.secondary)}</span></li>`).join('')
-        : `<li class="ac-note">${esc(note || 'No matches. Check the spelling, or carry on: we will still try to find the distance.')}</li>`;
-      list.classList.add('show');
-      input.setAttribute('aria-expanded', 'true');
+    const show = () => {
+      list.innerHTML = items.length ? items.map((p, i) => `<li role="option" data-i="${i}" aria-selected="${i === active}"><b>${esc(p.main)}</b><span>${esc(p.secondary)}</span></li>`).join('')
+        : `<li class="ac-note">${esc(hint || 'No matches. Check the spelling, or carry on and we will still try to find the distance.')}</li>`;
+      list.classList.add('show'); input.setAttribute('aria-expanded', 'true');
     };
-    const showNote = (text) => { items = []; note = text; draw(); };
-    const choose = (i) => {
-      const p = items[i];
-      if (!p) return;
-      input.value = p.label;
-      picked[key] = { label: p.label, placeId: p.placeId };
-      close();
-      requestEstimate(0);
-    };
-
+    const say = (text) => { items = []; hint = text; show(); };
+    const choose = (i) => { const p = items[i]; if (!p) return; input.value = p.label; picked[key] = { label: p.label, placeId: p.placeId }; close(); requestEstimate(0); };
     input.addEventListener('input', () => {
       picked[key] = null;
-      est.state = 'idle'; est.key = null; est.token++; renderEstimate();
+      Object.assign(est, { state: 'idle', key: null }); est.token += 1; renderEstimate();
       clearTimeout(timer);
       if (!cfg.mapsEnabled) return;
       const q = input.value.trim();
       if (q.length < 3) { close(); return; }
-      showNote('Searching…');
+      say('Searching…');
       timer = setTimeout(async () => {
         const n = ++reqNo;
         try {
-          const { places, hint } = await api(`/api/places?q=${encodeURIComponent(q)}`);
+          const r = await api(`/api/places?q=${encodeURIComponent(q)}`);
           if (n !== reqNo || document.activeElement !== input) return;
-          items = places; active = -1; note = places.length ? '' : hint || ''; draw();
-        } catch {
-          if (n !== reqNo) return;
-          showNote("Couldn't load suggestions right now. Type the full place name and we'll still work out the distance.");
-        }
+          items = r.places; active = -1; hint = items.length ? '' : r.hint || ''; show();
+        } catch { if (n === reqNo) say("Suggestions didn't load. Type the full place name and we'll still work out the distance."); }
       }, 250);
     });
     input.addEventListener('keydown', (e) => {
       if (!list.classList.contains('show') || !items.length) return;
-      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-        e.preventDefault();
-        active = (active + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length;
-        draw();
-      } else if (e.key === 'Enter' && active >= 0) { e.preventDefault(); choose(active); }
-      else if (e.key === 'Escape') close();
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); active = (active + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length; show(); } else if (e.key === 'Enter' && active >= 0) { e.preventDefault(); choose(active); } else if (e.key === 'Escape') close();
     });
-    list.addEventListener('mousedown', (e) => {
-      const li = e.target.closest('li[data-i]');
-      if (li) { e.preventDefault(); choose(Number(li.dataset.i)); }
-    });
+    list.addEventListener('mousedown', (e) => { const li = e.target.closest('li[data-i]'); if (li) { e.preventDefault(); choose(Number(li.dataset.i)); } });
     input.addEventListener('blur', () => { setTimeout(close, 120); requestEstimate(200); });
   }
-  setupAutocomplete('pickup');
-  setupAutocomplete('dropoff');
+  setupAutocomplete('pickup'); setupAutocomplete('dropoff');
+  renderEstimate();
 
-  function update() {
-    const routeId = routeSel.value;
-    const isOther = routeId === cfg.otherRouteId;
-    $('#other-fields').classList.toggle('hidden', !isOther);
-    if (isOther && !$('#pickup').value) $('#pickup').value = cfg.defaultPickup || '';
-    // Manual km box: always without Google Maps, otherwise only if the lookup failed
-    $('#km-wrap').classList.toggle('hidden', !isOther || (cfg.mapsEnabled && est.state !== 'err'));
-    const route = cfg.routes.find((r) => r.id === routeId);
-
-    // Vehicle prices + availability
-    for (const key of Object.keys(cfg.vehicles)) {
-      const el = $(`#vp-${key}`);
-      const input = $(`#v-${key}`);
-      if (isOther) {
-        el.textContent = est.state === 'ok' ? `≈ ${rupees(est.data.fares[key])}${tollsText(cfg)}` : `₹${cfg.perKmRates[key]}/km${tollsText(cfg)}`;
-        input.disabled = false;
-      }
-      else if (route) {
-        el.textContent = route[key] == null ? 'On request' : rupees(route[key]);
-        input.disabled = false;
-      } else { el.textContent = '—'; input.disabled = false; }
-    }
-
-    const max = cfg.vehicles[vehicle()]?.maxPassengers || 4;
-    const pax = $('#passengers');
-    pax.max = max;
-    if (Number(pax.value) > max) pax.value = max;
-
-    // Fare
-    let amt = '—', note = 'Choose a route and vehicle';
-    if (isOther) {
-      const manualKm = Number($('#distanceKm').value);
-      const per = `₹${cfg.perKmRates[vehicle()]}/km${cfg.chargeReturnKm ? ' (both ways)' : ''}`;
-      const tolls = cfg.tollsExtra ? ', plus tolls at actual' : '';
-      if (est.state === 'ok') {
-        amt = `≈ ${rupees(est.data.fares[vehicle()])}`;
-        note = `${est.data.km} km by road × ${per}${tolls}. Estimate: exact price confirmed on WhatsApp`;
-      } else if (est.state === 'loading') {
-        amt = '…'; note = 'Checking the distance on Google Maps';
-      } else if (manualKm > 0) {
-        amt = `≈ ${rupees(fareForKm(manualKm, vehicle()))}`;
-        note = `${manualKm} km × ${per}${tolls}. Estimate: exact price confirmed on WhatsApp`;
-      } else {
-        amt = per; note = `Enter pickup and drop to see the price${cfg.tollsExtra ? '. Tolls extra' : ''}`;
-      }
-      if (cfg.tollsExtra && amt !== '…') amt += ' + tolls';
-    } else if (route) {
-      const f = route[vehicle()];
-      amt = rupees(f);
-      note = f == null ? 'We will share the fare on WhatsApp when we confirm' : 'Fixed fare for the whole cab. This price is final';
-    }
-    $('#fare-amt').textContent = amt;
-    $('#fare-note').textContent = note;
-    if (est.state === 'ok') renderEstimate();
+  /* ── What it costs ── */
+  const kmNow = () => (est.state === 'ok' ? est.data.km : Number(f.distanceKm.value) || 0);
+  const fareNow = (v) => (!isOther() ? route()?.[v] ?? null : est.state === 'ok' ? est.data.fares[v] : kmNow() > 0 ? fareForKm(kmNow(), v) : null);
+  function draw() {
+    if (!now.routeId) return;
+    const cap = cfg.vehicles[now.vehicle].maxPassengers, n = Math.min(cap, Number(f.passengers.value));
+    f.passengers.dataset.max = cap;
+    setValue(f.passengers, n);
+    $('#cars').innerHTML = choice('vehicle', Object.entries(cfg.vehicles).map(([k, v]) => [k, `<b>${esc(v.label)}</b><strong>${fareNow(k) == null ? (isOther() ? `₹${cfg.perKmRates[k]} a km` : 'On request') : `${isOther() ? '≈ ' : ''}${rupees(fareNow(k))}`}</strong>Up to ${v.maxPassengers} people`]), now.vehicle, { cls: 'gh-grid', item: 'gh-pick', label: 'Car' });
+    $('#cars > div').style.setProperty('--min', '150px');
+    const fare = fareNow(now.vehicle), tolls = isOther() && cfg.tollsExtra ? ', plus tolls' : '';
+    $('#each').textContent = fare != null && n > 1 ? `That's ${rupees(Math.round(fare / n))} each for ${n} people${tolls}.` : '';
+    $('#fare-lab').textContent = `${cfg.vehicles[now.vehicle].label} for ${plural(n)}`;
+    $('#fare-amt').textContent = fare == null ? 'On request' : `${isOther() ? '≈ ' : ''}${rupees(fare)}`;
+    $('#fare-amt').style.fontSize = fare == null ? '44px' : '';
+    $('#fare-note').textContent = !isOther() ? (fare == null ? 'We share the fare on WhatsApp when we confirm.' : 'Fixed fare for the whole cab. This price is final.')
+      : fare == null ? `We work it out at ${perKmText(cfg, now.vehicle)}${tolls} and confirm it on WhatsApp.` : `${cfg.baseFare ? `₹${cfg.baseFare} + ` : ''}${kmNow()} km at ₹${cfg.perKmRates[now.vehicle]}${tolls}. An estimate: we confirm the exact price on WhatsApp.`;
+    scene.setAttribute('car', now.vehicle);
+    scene.setAttribute('people', n);
+    soFar();
   }
-
-  form.addEventListener('input', update);
-  form.addEventListener('change', update);
-  routeSel.addEventListener('change', () => requestEstimate(0));
-  update();
-
-  // ── Submit ──
-  form.addEventListener('submit', async (e) => {
-    e.preventDefault();
-    errBox.classList.remove('show');
-    const f = form.elements;
-    const routeId = routeSel.value;
-    const isOther = routeId === cfg.otherRouteId;
-    const route = cfg.routes.find((r) => r.id === routeId);
-
-    const fail = (msg, el) => {
-      errBox.textContent = msg;
-      errBox.classList.add('show');
-      if (el) el.focus();
-    };
-    if (!routeId) return fail('Please choose a route.', routeSel);
-    if (isOther && (!f.pickup.value.trim() || !f.dropoff.value.trim())) return fail('Please enter pickup and drop locations.', f.pickup);
-    if (!f.travelDate.value) return fail('Please choose a date.', f.travelDate);
-    if (closedMessage(f.travelDate.value)) return fail(closedMessage(f.travelDate.value), f.travelDate);
-    if (!f.travelTime.value) return fail('Please choose a pickup time.', f.travelTime);
-    if (tooSoonMessage(f.travelDate.value, f.travelTime.value)) return fail(tooSoonMessage(f.travelDate.value, f.travelTime.value), f.travelTime);
-    if (f.name.value.trim().length < 2) return fail('Please enter your name.', f.name);
-    if (f.phone.value.replace(/\D/g, '').length < 10) return fail('Please enter your 10-digit WhatsApp number.', f.phone);
-
-    const pickupNote = f.pickupNote.value.trim();
-    let pickup = isOther ? f.pickup.value.trim() : route.from;
-    let notes = f.notes.value.trim();
-    if (pickupNote) {
-      if (isOther) notes = `Pickup details: ${pickupNote}${notes ? `\n${notes}` : ''}`;
-      else pickup = `${route.from} – ${pickupNote}`;
-    }
-
-    const payload = {
-      routeId,
-      pickup,
-      dropoff: isOther ? f.dropoff.value.trim() : route.to,
-      distanceKm: isOther ? (est.state === 'ok' ? est.data.km : f.distanceKm.value) : null,
-      pickupPlaceId: isOther ? placeFor('pickup').placeId : null,
-      dropoffPlaceId: isOther ? placeFor('dropoff').placeId : null,
-      travelDate: f.travelDate.value,
-      travelTime: f.travelTime.value,
-      vehicle: vehicle(),
-      passengers: f.passengers.value,
-      name: f.name.value.trim(),
-      bitsId: f.bitsId.value.trim(),
-      phone: f.phone.value.trim(),
-      email: f.email.value.trim(),
-      notes,
-      website: f.website.value,
-    };
-
-    const btn = $('#submit-btn');
-    btn.disabled = true;
-    btn.innerHTML = '<span class="spinner"></span> Booking…';
-    try {
-      const { booking } = await api('/api/bookings', { method: 'POST', body: JSON.stringify(payload) });
-      store.set('sc_student', { name: payload.name, bitsId: payload.bitsId, phone: payload.phone, email: payload.email });
-      store.set('sc_last', { id: booking.id, phone: booking.phone });
-      showSuccess(booking);
-    } catch (err) {
-      fail(err.message);
-    } finally {
-      btn.disabled = false;
-      btn.textContent = 'Request booking';
-    }
+  form.addEventListener('input', clearErr); form.addEventListener('change', clearErr);
+  function clearErr() { $$('[data-err]', form).forEach((el) => { el.innerHTML = ''; }); }
+  form.addEventListener('change', (e) => {
+    if (e.target.name === 'vehicle') now.vehicle = e.target.value;
+    if (['vehicle', 'passengers', 'distanceKm'].includes(e.target.name)) { const on = document.activeElement?.dataset?.value; draw(); if (on) $(`#cars [data-value="${on}"]`)?.focus(); }
   });
 
-  function showSuccess(b) {
-    const v = cfg.vehicles[b.vehicle];
-    const fareText = bookingFareText(b, cfg);
-    const msg = [
-      `Hi! I just booked a cab on the Students' Connect site.`,
-      `Booking ID: ${b.id}`,
-      `${b.route_label}`,
-      `${niceDate(b.travel_date)} at ${niceTime(b.travel_time)}`,
-      `${v.label}, ${b.passengers} passenger${b.passengers > 1 ? 's' : ''}`,
-      `Name: ${b.name}`,
-    ].join('\n');
+  /* ── Next, and send ── */
+  form.addEventListener('submit', async () => {
+    if (now.step === 'other') {
+      if (f.pickup.value.trim().length < 2) return fail('Add where you start.', f.pickup);
+      if (f.dropoff.value.trim().length < 2) return fail('Add where you are going.', f.dropoff);
+      return go('2');
+    }
+    if (now.step === '2') { const wrong = when.problem(); return wrong ? fail(wrong) : go('3'); }
+    if (now.step === '3') return go('4');
+    if (now.step !== '4') return undefined;
+    const late = when.problem();
+    if (late) { go('2'); return fail(late); }
+    if (f.name.value.trim().length < 2) return fail('Add your name.', f.name);
+    if (f.phone.value.replace(/\D/g, '').length < 10) return fail('Add your 10-digit WhatsApp number.', f.phone);
+    const r = route(), spot = f.pickupNote.value.trim();
+    let notes = f.notes.value.trim();
+    if (spot && isOther()) notes = `Pickup details: ${spot}${notes ? `\n${notes}` : ''}`;
+    const body = {
+      routeId: now.routeId,
+      pickup: isOther() ? f.pickup.value.trim() : `${r.from}${spot ? ` – ${spot}` : ''}`,
+      dropoff: isOther() ? f.dropoff.value.trim() : r.to,
+      distanceKm: isOther() ? kmNow() || '' : null,
+      pickupPlaceId: isOther() ? placeFor('pickup').placeId : null, dropoffPlaceId: isOther() ? placeFor('dropoff').placeId : null,
+      travelDate: when.date, travelTime: when.time, vehicle: now.vehicle, passengers: f.passengers.value,
+      name: f.name.value.trim(), bitsId: f.bitsId.value.trim(), phone: f.phone.value.trim(), email: f.email.value.trim(), notes, website: f.website.value,
+    };
+    const btn = $('#submit-btn');
+    btn.disabled = true; btn.textContent = 'Sending…';
+    try {
+      const { booking } = await api('/api/bookings', { method: 'POST', body: JSON.stringify(body) });
+      store.set('sc_student', { name: body.name, bitsId: body.bitsId, phone: body.phone, email: body.email });
+      store.set('sc_last', { id: booking.id, phone: booking.phone });
+      booked(booking);
+    } catch (e) { fail(e.message); } finally { btn.disabled = false; btn.textContent = 'Request this cab'; }
+    return undefined;
+  });
 
-    form.classList.add('hidden');
+  function booked(b) {
+    const v = cfg.vehicles[b.vehicle], [from, to] = b.route_label.split(' → ');
+    const msg = ["Hi! I just booked a cab on the Students' Connect site.", `Booking ID: ${b.id}`, b.route_label, `${niceDate(b.travel_date)} at ${niceTime(b.travel_time)}`, `${v.label}, ${plural(b.passengers)}`, `Name: ${b.name}`].join('\n');
+    form.hidden = true;
     const s = $('#success');
-    s.classList.remove('hidden');
-    s.innerHTML = `
-      <div class="tick">✓</div>
-      <h2 style="margin:0;color:var(--navy)">Booking requested!</h2>
-      <p class="muted" style="margin:6px 0 0">Save your booking ID. You'll need it to check or cancel.</p>
-      <div class="booking-id">${esc(b.id)}</div>
-      <div class="summary">
-        <div><span>Route</span><span>${esc(b.route_label)}</span></div>
-        <div><span>When</span><span>${niceDate(b.travel_date)}, ${niceTime(b.travel_time)}</span></div>
-        <div><span>Vehicle</span><span>${esc(v.label)} · ${b.passengers} passenger${b.passengers > 1 ? 's' : ''}</span></div>
-        <div><span>Fare</span><span>${fareText}</span></div>
-        <div><span>Status</span><span><span class="badge pending">Pending</span></span></div>
-      </div>
-      <p style="font-size:14px;max-width:420px;margin:0 auto 16px">${b.fare_basis === 'fixed'
-        ? "This is a fixed-route fare, so the price won't change. We'll confirm and send your driver's details on WhatsApp."
-        : "The fare shown is an estimate. We'll confirm the exact price, based on demand and availability with our cab partners, along with your driver's details on WhatsApp."}
-        For a faster confirmation, send us your booking now:</p>
-      <div class="btn-row" style="justify-content:center">
-        <a class="btn btn-wa" href="${waLink(cfg.contactPhone, msg)}" target="_blank" rel="noopener">Send on WhatsApp</a>
-        <a class="btn btn-ghost" href="/status?id=${encodeURIComponent(b.id)}">Track booking</a>
-      </div>
-      <p class="mt"><a href="/" style="font-size:14px">Book another cab</a></p>`;
-    $('#book').scrollIntoView({ behavior: 'smooth' });
+    s.hidden = false;
+    s.innerHTML = `<div class="gh-row"><span class="gh-tag gh-tag--wait">Waiting for our team</span><span class="gh-plate gh-plate--id">${esc(b.id)}</span></div>
+      <h1 tabindex="-1">We have your request</h1>
+      <p>Save the booking ID. You need it to check or cancel. Our team confirms on WhatsApp, with your driver's details${b.fare_basis === 'fixed' ? '' : ' and the exact price'}.</p>
+      <dl class="gh-list tight"><div><dt>${esc(from)}${to ? ` to ${esc(to)}` : ''}</dt><dd>${niceDate(b.travel_date)}, ${niceTime(b.travel_time)}</dd></div><div><dt>${esc(v.label)}, ${plural(b.passengers)}</dt><dd>${bookingFareText(b, cfg)}</dd></div></dl>
+      <a class="gh-btn" href="${waLink(cfg.contactPhone, msg)}" target="_blank" rel="noopener">Send it on WhatsApp</a>
+      <p class="gh-hint">Sending it to us gets you a faster answer.</p>
+      <div class="gh-row"><a class="gh-btn gh-btn--quiet gh-btn--s" href="/status">See my booking</a><a class="gh-text" href="/">Book another cab</a></div>`;
+    scene.setAttribute('stone', b.id);
+    scene.setAttribute('gone', '');
+    $('h1', s).focus({ preventScroll: true });
+    window.scrollTo({ top: 0 });
   }
+  if (location.hash === '#fares') $('#fares').scrollIntoView();
 })();

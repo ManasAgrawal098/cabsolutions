@@ -22,6 +22,9 @@ services:
     environment:
       DATABASE_URL: postgres://cabs:cabs@db:5432/cabs
       ADMIN_PASSWORD: admin123
+      # Local only: sign in as one of six made-up students. Never works on Vercel.
+      DEV_LOGIN: "1"
+      SESSION_SECRET: local-only-secret-local-only-secret
       # Paste your key to try automatic distance locally (optional)
       GOOGLE_MAPS_API_KEY: ""
     depends_on:

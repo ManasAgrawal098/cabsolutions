@@ -12,15 +12,18 @@
   let cancelledCount = 0;
 
   const filters = $('#filters');
+  const STATUS = { pending: ['Waiting for our team', 'wait'], confirmed: ['Cab confirmed', 'ok'], completed: ['Done', ''], cancelled: ['Cancelled', 'off'] };
+  const tag = (text, kind = '') => `<span class="gh-tag ${kind ? `gh-tag--${kind}` : ''}">${text}</span>`;
+  const bad = (el, text) => { el.innerHTML = text ? note('bad', esc(text), '', 'role="alert"') : ''; };
 
   function adminApi(path, options = {}) {
     return api(path, { ...options, headers: { 'x-admin-password': password || '' } });
   }
 
   function showDash(show) {
-    $('#login').classList.toggle('hidden', show);
-    $('#dash').classList.toggle('hidden', !show);
-    $('#logout').classList.toggle('hidden', !show);
+    $('#login').hidden = show;
+    $('#dash').hidden = !show;
+    $('#logout').hidden = !show;
   }
 
   $('#login-form').addEventListener('submit', async (e) => {
@@ -41,7 +44,7 @@
 
   async function load(fromLogin = false) {
     const err = fromLogin ? $('#login-error') : $('#dash-error');
-    err.classList.remove('show');
+    bad(err);
     const p = new URLSearchParams();
     for (const [k, v] of new FormData(filters)) if (v) p.set(k, v);
     try {
@@ -58,12 +61,13 @@
       resetClearButton();
       showDash(true);
       loadBlocked();
+      loadReports();
+      loadAlerts();
       renderDays();
       render();
       return true;
     } catch (e) {
-      err.textContent = e.message;
-      err.classList.add('show');
+      bad(err, e.message);
       if (/password/i.test(e.message)) showDash(false);
       return false;
     }
@@ -90,56 +94,50 @@
     $('#count').textContent = `${bookings.length} booking${bookings.length === 1 ? '' : 's'}`;
     const list = $('#list');
     if (!bookings.length) {
-      list.innerHTML = '<div class="empty">No bookings match these filters.</div>';
+      list.innerHTML = '<div class="gh-card gh-empty"><h3>No bookings match</h3><p>Change the filters above, or clear them.</p></div>';
       return;
     }
     list.innerHTML = bookings.map((b) => {
       const v = cfg?.vehicles[b.vehicle]?.label || b.vehicle;
       const isToday = b.travel_date === todayStr;
+      const fare = `${b.final_fare != null ? rupees(b.final_fare) : b.est_fare != null ? `About ${rupees(b.est_fare)}` : 'Fare not set'}${b.fare_basis === 'per_km' && cfg?.tollsExtra ? ' + tolls' : ''}`;
+      const row = (k, val) => `<div><dt>${k}</dt><dd>${val}</dd></div>`, open = openIds.has(b.id);
+      const box = (label, inner) => `<label class="gh-field"><span class="gh-lab">${label}</span>${inner}</label>`;
       return `
-      <div class="card bk ${openIds.has(b.id) ? 'open' : ''}" data-id="${b.id}">
-        <div class="bk-head" data-toggle>
-          <div class="bk-date">${niceDate(b.travel_date, { day: 'numeric', month: 'short' })}${isToday ? ' · Today' : ''}<small>${niceTime(b.travel_time)}</small></div>
-          <div class="bk-main"><b>${esc(b.route_label)}</b><span>${esc(b.name)} · ${esc(b.phone)} · ${esc(v)} · ${b.passengers} pax · ${esc(b.id)}</span></div>
-          <div class="bk-tags">
-            <span class="tag">${b.final_fare != null ? rupees(b.final_fare) : b.est_fare != null ? `~${rupees(b.est_fare)}` : 'Fare TBD'}${b.fare_basis === 'per_km' && cfg?.tollsExtra ? ' + tolls' : ''}</span>
-            <span class="badge ${b.status}">${b.status}</span>
-          </div>
-        </div>
+      <article class="gh-card bk ${open ? 'open' : ''}" data-id="${b.id}">
+        <button type="button" class="bk-head" data-toggle aria-expanded="${open}">
+          <span class="bk-when"><b>${niceDate(b.travel_date, { day: 'numeric', month: 'short' })}</b>${isToday ? 'Today, ' : ''}${niceTime(b.travel_time)}</span>
+          <span><b>${esc(b.route_label.replace(' → ', ' to '))}</b><br><span class="gh-small gh-muted">${esc(b.name)}, ${esc(b.phone)}, ${esc(v)}, ${b.passengers} ${b.passengers === 1 ? 'person' : 'people'}, ${esc(b.id)}</span></span>
+          <span class="bk-tags gh-row">${b.carpool_with ? tag('TagAlong', 'open') : ''}<b>${fare}</b>${tag(...STATUS[b.status])}</span>
+        </button>
         <div class="bk-body">
-          <div class="kv">
-            <div><span>Booking ID</span>${esc(b.id)}</div>
-            <div><span>Student</span>${esc(b.name)}${b.bits_id ? ` (${esc(b.bits_id)})` : ''}</div>
-            <div><span>Phone</span><a href="tel:${esc(b.phone)}">${esc(b.phone)}</a></div>
-            <div><span>Email</span>${esc(b.email || '–')}</div>
-            <div><span>Pickup</span>${esc(b.pickup || '–')}</div>
-            <div><span>Drop</span>${esc(b.dropoff || '–')}</div>
-            ${b.distance_km ? `<div><span>Road distance</span>${b.distance_km} km</div>` : ''}
-            <div><span>Booked at</span>${new Date(b.created_at).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' })}</div>
-            ${b.cancelled_by ? `<div><span>Cancelled by</span>${esc(b.cancelled_by)}</div>` : ''}
-            ${b.notes ? `<div style="grid-column:1/-1"><span>Student notes</span>${esc(b.notes).replace(/\n/g, '<br>')}</div>` : ''}
-          </div>
-          <form class="edit" data-edit>
-            <label>Status
-              <select name="status">
-                ${['pending', 'confirmed', 'completed', 'cancelled'].map((s) => `<option value="${s}" ${s === b.status ? 'selected' : ''}>${s[0].toUpperCase() + s.slice(1)}</option>`).join('')}
-              </select>
-            </label>
-            <label>Final fare (₹)<input name="final_fare" type="number" min="0" value="${b.final_fare ?? ''}" placeholder="${b.est_fare ?? ''}"></label>
-            <label>Vehicle number<input name="vehicle_number" value="${esc(b.vehicle_number || '')}" placeholder="RJ18 CA 1234"></label>
-            <label>Driver name<input name="driver_name" value="${esc(b.driver_name || '')}"></label>
-            <label>Driver phone<input name="driver_phone" type="tel" value="${esc(b.driver_phone || '')}"></label>
-            <label>Note to student <span style="font-weight:500">(shown on their page)</span><input name="admin_note" value="${esc(b.admin_note || '')}"></label>
-            <div class="full btn-row" style="align-items:center">
-              <button class="btn btn-navy btn-sm" type="submit">Save</button>
-              <a class="btn btn-wa btn-sm" data-wa target="_blank" rel="noopener" href="#">WhatsApp confirmation</a>
-              ${b.status !== 'cancelled' ? '<button class="btn btn-danger btn-sm" type="button" data-cancel>Cancel ride</button>' : ''}
-              <span class="muted" data-saved style="font-size:13px"></span>
+          <dl class="gh-grid kv">
+            ${row('Booking ID', esc(b.id))}${row('Student', `${esc(b.name)}${b.bits_id ? ` (${esc(b.bits_id)})` : ''}`)}${row('Phone', `<a href="tel:${esc(b.phone)}">${esc(b.phone)}</a>`)}${row('Email', esc(b.email || 'Not given'))}
+            ${row('Pickup', esc(b.pickup || 'Not given'))}${row('Drop', esc(b.dropoff || 'Not given'))}${b.distance_km ? row('Road distance', `${b.distance_km} km`) : ''}
+            ${row('Booked at', new Date(b.created_at).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' }))}${b.cancelled_by ? row('Cancelled by', esc(b.cancelled_by)) : ''}
+          </dl>
+          ${b.notes ? `<div class="gh-note"><div><b>From the student</b>${esc(b.notes).replace(/\n/g, '<br>')}</div></div>` : ''}
+          ${b.carpool_with ? `<div class="gh-card gh-card--lav gh-stack" data-pool="${esc(b.carpool_with)}"><p>Loading the people in this cab…</p></div>` : ''}
+          <form class="gh-stack" data-edit>
+            <div class="gh-grid">
+              ${box('Status', `<select class="gh-input" name="status">${Object.entries(STATUS).map(([s, [t]]) => `<option value="${s}" ${s === b.status ? 'selected' : ''}>${t}</option>`).join('')}</select>`)}
+              ${box('Final fare (₹)', `<input class="gh-input" name="final_fare" type="number" min="0" value="${b.final_fare ?? ''}" placeholder="${b.est_fare ?? ''}">`)}
+              ${box('Number plate', `<input class="gh-input" name="vehicle_number" value="${esc(b.vehicle_number || '')}" placeholder="RJ18 CA 1234">`)}
+              ${box('Driver name', `<input class="gh-input" name="driver_name" value="${esc(b.driver_name || '')}">`)}
+              ${box('Driver phone', `<input class="gh-input" name="driver_phone" type="tel" value="${esc(b.driver_phone || '')}">`)}
+              ${box('Note to student <span class="opt">(on their page)</span>', `<input class="gh-input" name="admin_note" value="${esc(b.admin_note || '')}">`)}
+            </div>
+            <div class="gh-row">
+              <button class="gh-btn gh-btn--s" type="submit">Save</button>
+              <a class="gh-btn gh-btn--s gh-btn--sun" data-wa target="_blank" rel="noopener" href="#">WhatsApp confirmation</a>
+              ${b.status !== 'cancelled' ? '<button class="gh-btn gh-btn--s gh-btn--stopline" type="button" data-cancel>Cancel ride</button>' : ''}
+              <span data-saved role="status"></span>
             </div>
           </form>
         </div>
-      </div>`;
+      </article>`;
     }).join('');
+    $$('.bk.open [data-pool]', list).forEach((el) => loadPool(el));
   }
 
   // ── Rides by day + vendor message ──
@@ -159,20 +157,15 @@
     const box = $('#days');
     const dates = [...new Set(upcoming.map((b) => b.travel_date))];
     if (!dates.length) {
-      box.innerHTML = '<div class="empty" style="grid-column:1/-1">No upcoming rides yet.</div>';
+      box.innerHTML = '<div class="gh-card gh-empty"><h3>No rides coming up</h3></div>';
       return;
     }
     box.innerHTML = dates.map((d) => {
       const need = pendingOn(d).length;
       const confirmed = upcoming.filter((b) => b.travel_date === d && b.status === 'confirmed').length;
-      return `
-        <div class="card day ${d === todayStr ? 'today' : ''} ${need ? '' : 'done'}">
-          <div class="day-date">${dayLabel(d)}${d === todayStr ? '<small>TODAY</small>' : ''}</div>
-          <div class="day-need">${need ? `${need} <span>ride${need === 1 ? '' : 's'} need${need === 1 ? 's' : ''} confirmation</span>` : 'All confirmed ✓'}</div>
-          <div class="day-other">${confirmed} confirmed</div>
-          ${blocked.some((x) => x.travel_date === d) ? '<span class="day-stopped">Bookings stopped</span>' : ''}
-          <button class="btn ${need ? 'btn-navy' : 'btn-ghost'} btn-sm" type="button" data-day="${d}" ${need ? '' : 'disabled'}>Message for vendor</button>
-        </div>`;
+      return `<div class="gh-card gh-stack" style="gap:12px"><div class="gh-row"><h3>${dayLabel(d)}</h3>${d === todayStr ? tag('Today', 'wait') : ''}${blocked.some((x) => x.travel_date === d) ? tag('Bookings stopped', 'off') : ''}</div>
+          <p>${need ? `<b>${need} ${need === 1 ? 'ride needs' : 'rides need'} confirming</b>` : 'All confirmed'}<br><span class="gh-small gh-muted">${confirmed} confirmed</span></p>
+          ${need ? `<button class="gh-btn gh-btn--s gh-btn--sun" type="button" data-day="${d}">Message for vendor</button>` : ''}</div>`;
     }).join('');
     if (vendorDay) openVendor(vendorDay, true);
   }
@@ -181,8 +174,8 @@
     const rides = pendingOn(date);
     if (!rides.length) { closeVendor(); return; }
     vendorDay = date;
-    $('#vendor-bar').classList.remove('hidden');
-    $('#sel-count').textContent = `${dayLabel(date)} · ${rides.length} ride${rides.length === 1 ? '' : 's'} to confirm`;
+    $('#vendor-bar').hidden = false;
+    $('#sel-count').textContent = `${dayLabel(date)}, ${rides.length} ride${rides.length === 1 ? '' : 's'} to confirm`;
     if (!keepText) {
       $('#vb-text').value = [`Rides for ${dayLabel(date)} (${rides.length}):`, '', ...rides.map(vendorLine)].join('\n');
       $('#vb-msg').textContent = '';
@@ -191,8 +184,81 @@
 
   function closeVendor() {
     vendorDay = null;
-    $('#vendor-bar').classList.add('hidden');
+    $('#vendor-bar').hidden = true;
   }
+
+  // ── Shared cabs: who is in it, what each person owes, who has paid ──
+  const pools = {};
+  const team = (path, body) => adminApi(path, { method: 'POST', body: JSON.stringify(body) });
+  async function loadPool(el, body = { team: 'details' }) {
+    const id = el.dataset.pool;
+    try { pools[id] = await team('/api/carpools', { ...body, id }); } catch (e) { bad(el, e.message); return; }
+    drawPool(el, pools[id]);
+  }
+  const poolTime = (ms) => new Date(ms).toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata', hour: 'numeric', minute: '2-digit' });
+  let hubNames = {};
+  import('/hubs.js').then((m) => { hubNames = Object.fromEntries(m.HUBS.map((h) => [h.id, h.name])); $$('[data-pool]').forEach((el) => { if (pools[el.dataset.pool]) drawPool(el, pools[el.dataset.pool]); }); });
+  function drawPool(el, p) {
+    const place = (h) => hubNames[h] || h;
+    const paid = p.riders.filter((r) => r.paid).reduce((t, r) => t + r.amount, 0);
+    const stops = [...new Set(p.riders.map((r) => r.hub))];
+    el.innerHTML = `<div class="gh-row"><h3 class="fill">${p.riders.length} ${p.riders.length === 1 ? 'student' : 'students'}, equal shares</h3>${p.womenOnly ? tag('Women only', 'women') : ''}<b>${rupees(paid)} of ${rupees(p.total)} collected</b></div>
+      <div class="gh-list pool-table">${p.riders.map((r) => {
+        const msg = `Hi ${r.name.split(' ')[0]}, about your shared cab ${p.id}: pickup ${place(r.hub)}, ${poolTime(r.at)}. Your share is ₹${r.amount}. – Students' Connect`;
+        return `<div style="flex-wrap:wrap"><span class="gh-face ${r.host ? 'gh-face--host' : ''}" aria-hidden="true">${esc(r.name[0])}</span><div class="fill" style="flex-basis:200px"><b>${esc(r.name)}</b> ${r.host ? tag('Host', 'host') : ''}${r.leaving ? tag("Can't come, still owes", 'off') : ''}<div class="gh-small gh-muted">${esc(place(r.hub))}, ${poolTime(r.at)}${r.spot ? `, ${esc(r.spot)}` : ''}. ${r.seats} seat${r.seats > 1 ? 's' : ''}, ${r.bags} bag${r.bags === 1 ? '' : 's'}</div><a class="gh-small" href="${waLink(`91${r.phone}`, msg)}" target="_blank" rel="noopener">${esc(r.phone)} on WhatsApp</a></div>
+          <b style="font-size:20px">${rupees(r.amount)}</b><label class="gh-check" style="align-items:center"><input type="checkbox" data-paid="${r.row}" ${r.paid ? 'checked' : ''}>Paid</label></div>`;
+      }).join('')}</div>
+      <div class="gh-grid" style="align-items:end"><label class="gh-field"><span class="gh-lab">Extra waiting or parking at</span><select class="gh-input" data-extra-hub>${stops.map((h) => `<option value="${h}">${esc(place(h))}${p.extras[h] ? ` (₹${p.extras[h]} now)` : ''}</option>`).join('')}</select></label>
+        <label class="gh-field"><span class="gh-lab">Amount (₹)</span><input class="gh-input" type="number" min="0" data-extra-amount placeholder="0 removes it"></label><button class="gh-btn gh-btn--s gh-btn--white" style="min-height:52px" type="button" data-extra>Add to their share</button></div>
+      <p class="gh-small gh-muted">Set the final fare below and everyone's share follows it. Extra waiting is paid only by the people picked up at that stop, on top of the final fare.</p>`;
+  }
+  $('#list').addEventListener('change', (e) => {
+    if (e.target.dataset.paid) { const el = e.target.closest('[data-pool]'); loadPool(el, { team: 'paid', row: e.target.dataset.paid, paid: e.target.checked }); }
+  });
+  $('#list').addEventListener('click', (e) => {
+    if (!e.target.closest('[data-extra]')) return;
+    const el = e.target.closest('[data-pool]');
+    loadPool(el, { team: 'extra', hub: $('[data-extra-hub]', el).value, amount: $('[data-extra-amount]', el).value });
+  });
+
+  // ── Alerts: is email and WhatsApp working? ──
+  async function loadAlerts() {
+    try {
+      const a = await team('/api/alerts', { team: 'status' });
+      const ch = (on, name, n) => (on ? `${name} is on, ${n} sent this week` : `${name} is not set up yet`);
+      $('#alerts-state').textContent = `${ch(a.on.email, 'Email', a.week.email)}. ${ch(a.on.whatsapp, 'WhatsApp', a.week.whatsapp)}.${a.week.failed ? ` ${a.week.failed} failed. Latest: ${a.failures[0]?.why || ''}` : ''}${a.on.email && a.on.whatsapp ? '' : ' The README has the steps.'}`;
+    } catch (e) { $('#alerts-state').textContent = e.message; }
+  }
+  $('#alerts-test').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const out = $('#alerts-out');
+    out.textContent = 'Sending…';
+    try {
+      const r = await team('/api/alerts', { team: 'test', email: $('#at-email').value, phone: $('#at-phone').value });
+      out.textContent = Object.entries(r).map(([k, v]) => `${k === 'email' ? 'Email' : 'WhatsApp'}: ${v}`).join('. ') || 'Enter an email or a number first.';
+    } catch (err) { out.textContent = err.message; }
+  });
+
+  // ── Reports from TagAlong and the forum ──
+  async function loadReports(body = { team: 'reports' }) {
+    try {
+      const { reports } = await team('/api/forum', body);
+      $('#reports-wrap').hidden = !reports.length;
+      $('#reports').innerHTML = reports.map((r) => `<div class="gh-card gh-stack"><div><h3>${esc({ post: 'Forum post', reply: 'Forum reply', message: 'Cab chat message', carpool: 'Shared cab' }[r.kind])}</h3><p class="gh-small gh-muted">By ${esc(r.name || 'unknown')} (${esc(r.email || '')}), ${r.count} report${r.count > 1 ? 's' : ''}${r.hidden ? ', hidden now' : ''}</p></div><p class="body">${esc(r.text)}</p>${r.reasons.length ? `<p class="gh-small">Reasons: ${r.reasons.map(esc).join('. ')}</p>` : ''}
+        <div class="gh-row" data-report="${esc(r.kind)}" data-id="${esc(r.id)}">${r.kind === 'carpool' ? '' : '<button class="gh-btn gh-btn--s gh-btn--sun" type="button" data-what="hide">Keep hidden</button>'}<button class="gh-btn gh-btn--s gh-btn--quiet" type="button" data-what="keep">Nothing wrong</button><button class="gh-btn gh-btn--s gh-btn--stopline" type="button" data-what="block">Block person</button></div></div>`).join('');
+    } catch { /* shown on next refresh */ }
+  }
+  $('#reports').addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-what]');
+    if (!btn) return;
+    if (btn.dataset.what === 'block' && !btn.dataset.armed) {
+      btn.dataset.armed = '1'; btn.textContent = 'Tap again to block';
+      setTimeout(() => { if (btn.isConnected) { delete btn.dataset.armed; btn.textContent = 'Block person'; } }, 4000);
+      return;
+    }
+    const at = btn.closest('[data-report]').dataset;
+    loadReports({ team: 'decide', kind: at.report, id: at.id, what: btn.dataset.what });
+  });
 
   // ── Stop bookings for a day ──
   async function loadBlocked() {
@@ -207,16 +273,12 @@
   function renderBlocked() {
     $('#stop-date').min = todayStr || '';
     $('#stop-list').innerHTML = blocked.length
-      ? blocked.map((x) => `
-          <div class="stop-item">
-            <div><b>${esc(niceDate(x.travel_date, { weekday: 'long', day: 'numeric', month: 'long' }))}</b>${x.reason ? `<br><span>${esc(x.reason)}</span>` : ''}</div>
-            <button class="btn btn-ghost btn-sm" type="button" data-resume="${esc(x.travel_date)}">Resume bookings</button>
-          </div>`).join('')
-      : '<div class="stop-none">Bookings are open on every day.</div>';
+      ? blocked.map((x) => `<div><div class="fill"><b>${esc(niceDate(x.travel_date, { weekday: 'long', day: 'numeric', month: 'long' }))}</b>${x.reason ? `<div class="gh-small gh-muted">${esc(x.reason)}</div>` : ''}</div><button class="gh-btn gh-btn--s gh-btn--quiet" type="button" data-resume="${esc(x.travel_date)}">Resume bookings</button></div>`).join('')
+      : '<p class="gh-muted">Bookings are open on every day.</p>';
   }
 
   async function changeBlocked(method, body) {
-    $('#stop-error').classList.remove('show');
+    bad($('#stop-error'));
     try {
       const data = await adminApi('/api/blocked', { method, body: JSON.stringify(body) });
       blocked = data.blocked;
@@ -224,8 +286,7 @@
       renderDays();
       return true;
     } catch (e) {
-      $('#stop-error').textContent = e.message;
-      $('#stop-error').classList.add('show');
+      bad($('#stop-error'), e.message);
       return false;
     }
   }
@@ -256,7 +317,7 @@
       $('#vb-text').select();
       document.execCommand('copy');
     }
-    $('#vb-msg').textContent = 'Copied ✓ Paste it in your chat with the vendor.';
+    $('#vb-msg').textContent = 'Copied. Paste it in your chat with the vendor.';
   });
 
   $('#list').addEventListener('click', (e) => {
@@ -264,7 +325,8 @@
     if (!card) return;
     if (e.target.closest('[data-toggle]')) {
       card.classList.toggle('open');
-      if (card.classList.contains('open')) openIds.add(card.dataset.id);
+      card.querySelector('[data-toggle]').setAttribute('aria-expanded', card.classList.contains('open'));
+      if (card.classList.contains('open')) { openIds.add(card.dataset.id); const pool = card.querySelector('[data-pool]'); if (pool) loadPool(pool); }
       else openIds.delete(card.dataset.id);
     }
     const cancelBtn = e.target.closest('[data-cancel]');
@@ -304,7 +366,7 @@
       openIds.add(booking.id);
       await load();
       const again = document.querySelector(`.bk[data-id="${booking.id}"] [data-saved]`);
-      if (again) again.textContent = 'Saved ✓';
+      if (again) again.textContent = 'Saved.';
     } catch (err) {
       saved.textContent = err.message;
       btn.disabled = false;
@@ -350,8 +412,7 @@
     try {
       await adminApi('/api/admin', { method: 'POST', body: JSON.stringify({ action: 'clear_cancelled' }) });
     } catch (err) {
-      $('#dash-error').textContent = err.message;
-      $('#dash-error').classList.add('show');
+      bad($('#dash-error'), err.message);
     }
     await load();
   });

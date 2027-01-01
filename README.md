@@ -6,16 +6,18 @@ Cab booking website for BITS Pilani students. It is ready to deploy on Vercel.
 
 | Page | Address | What it does |
 |---|---|---|
-| Home and booking | `/` | Fare table, booking form with live fare, how it works |
+| Home and booking | `/` | Book in four short steps with the fare shown as you go, fare table, how it works |
 | My booking | `/status` | Students enter their booking ID and phone number to see status and driver details, message you, or cancel |
+| TagAlong | `/tagalong` | Post a cab, find one, ask up to 3 at once, match flights, see the route and each person's share, chat with the people in your cab |
+| Forum | `/forum` | Questions, lost and found, tips and feedback, for BITS accounts only |
 | Admin | `/admin` | Password-protected dashboard: see all bookings, confirm, assign driver, set final fare, send WhatsApp confirmation, export CSV |
 
 How a booking works:
 
 1. A student books and gets a booking ID (like `SC7WGMZP`). They can tap **Send on WhatsApp** to message you the details.
-2. You open `/admin`, pick the booking, set the status to **Confirmed**, add the driver name, phone and car number, and save.
+2. You open `/admin`, pick the booking, set the status to **Cab confirmed**, add the driver name, phone and car number, and save.
 3. Tap **WhatsApp confirmation**. It opens WhatsApp with a ready-made message to the student, including a tracking link.
-4. Share payment details with the student on WhatsApp. After the ride, set the status to **Completed**.
+4. Share payment details with the student on WhatsApp. After the ride, set the status to **Done**.
 
 ---
 
@@ -78,6 +80,59 @@ Vercel → project → **Settings → Domains** → add your domain (for example
 
 ---
 
+## Turn on TagAlong and the forum
+
+Both need to know that a person really is a BITS student, so they stay read-only (TagAlong) or closed (forum) until sign-in is set up.
+
+1. Go to console.cloud.google.com, open your project, then **APIs & Services → OAuth consent screen**. Choose **External**, add the app name, your email and `https://YOUR-SITE/privacy` as the privacy policy, and **publish** it. The basic name-and-email access used here is all it asks for.
+2. **Credentials → Create credentials → OAuth client ID → Web application.** Under **Authorised JavaScript origins** add your site, for example `https://cabsolutions.vercel.app`. No redirect address is needed.
+3. In Vercel → **Settings → Environment Variables** add:
+   - `GOOGLE_CLIENT_ID`: the ID you just got (it ends in `.apps.googleusercontent.com`)
+   - `SESSION_SECRET`: 24 or more random characters
+   - `TEAM_EMAILS` (optional): your team's BITS emails, separated by commas
+4. **Redeploy**, open `/tagalong` and sign in. The new database tables are created automatically, and existing bookings are not touched.
+
+### How the fare works
+
+- A **fixed fare** covers the direct road between that place and Pilani, with its tolls and parking. Extra road (an earlier stop, a detour) is charged at your ₹/km plus a rough toll. A trip with no fixed fare is charged per km, like an ordinary booking.
+- The whole cab is **divided equally per seat**, wherever people get in. The host sees everyone's new share before accepting someone, and anyone whose share goes up gets an alert.
+- When you set **Final fare** on the booking in `/admin`, every share follows it. **Extra waiting or parking** is added only for the people picked up at that stop.
+- Someone who drops out after the cab is requested still owes their share until another person takes the seat.
+
+The numbers are in `CARPOOL` in `lib/settings.js`. To add a meeting point, add a line to `scripts/build-distances.mjs` and run `node scripts/build-distances.mjs`.
+
+### Women-only cabs and flights
+
+- A woman can label a cab **Women only**. The host and everyone who asks must tick "I'm a woman". Nobody can check that, so the host still approves each person. The label is also on the booking in `/admin`: ask the vendor for a driver to suit.
+- **Flight match** pairs students landing or taking off within 90 minutes of each other at the same airport, and lists the cabs that fit. Students type the time from their ticket; delays are not tracked.
+
+## Turn on alerts
+
+Hosts and riders get an alert when someone asks, accepts, drops out or cancels, when your team confirms a cab, and when a flight or cab matches. Alerts always show on the site. Email and WhatsApp start once you add these in Vercel → **Settings → Environment Variables** and redeploy.
+
+**Email (about 5 minutes).** Use a Gmail address made for Cab Solutions. Turn on 2-Step Verification, then create an app password at myaccount.google.com/apppasswords. Add `SMTP_USER` (the address) and `SMTP_PASS` (the app password). Personal Gmail stops at about 500 emails a day.
+
+**WhatsApp (a few days, because Meta reviews it).**
+1. At developers.facebook.com create a **Business** app, add **WhatsApp**, and add a phone number. It must not be a number you use in the normal WhatsApp app.
+2. In WhatsApp Manager → **Message templates** create one: name `cab_alert`, category **Utility**, language **English**.
+   - Body: `Hi {{1}}, there is an update on your shared cab trip {{2}}. Update: {{3}} Open the page below to reply.`
+   - Button: **Visit website**, dynamic URL, `https://YOUR-SITE/tagalong?cab={{1}}`
+   - Samples: `Aarav`, `Delhi Airport to BITS Pilani, Tue 5 Jan, 2:00 pm`, `Isha R. is asking for 1 seat at Gurugram.` and `CPABC234`
+3. Create a **system user** with a permanent token that has `whatsapp_business_messaging`. Add `WHATSAPP_TOKEN` and `WHATSAPP_PHONE_ID` (the phone number ID, not the number).
+
+Meta charges for each delivered message. Then open `/admin` → **Student alerts** and send yourself a test.
+
+### Running it
+
+- A shared cab arrives in `/admin` as a normal booking marked **TagAlong**. Open it to see everyone's number, stop and share, and to tick off who has paid.
+- **Reported by students** appears in `/admin` when someone reports a post, message or cab. Look at it daily.
+
+### Tests
+
+`DATABASE_URL=postgres://…localhost…/testdb npm test` runs everything against a throwaway local database. **It wipes that database**, and refuses to run on anything that isn't local.
+
+---
+
 ## Changing fares or contact details
 
 Everything lives in **`lib/settings.js`**: the fares per route, the ₹/km rates, the WhatsApp number and group link, the footer contacts (`contacts`), and passenger limits.
@@ -87,7 +142,8 @@ To change it, open the file on GitHub → click the ✏️ pencil → edit → *
 - To add a route, copy one line in `ROUTES` and change the `id`, `from`, `to` and prices.
 - Use `null` for "On request" if a car isn't offered on a route.
 - Passenger limits are 4 for the Sedan and 6 for the Ertiga. Change `maxPassengers` if your cars differ.
-- `perKmRates` is ₹11/km for the Sedan and ₹12/km for the Ertiga. `tollsExtra: true` shows "+ tolls" next to every per-km price; set it to `false` if tolls are included.
+- `baseFare` adds a fixed amount to every "Other destination" trip, on top of the per-km price. It is 0, so students pay only per km.
+- `perKmRates` is ₹12/km for the Sedan and ₹13/km for the Ertiga. `tollsExtra: true` shows "+ tolls" next to every per-km price; set it to `false` if tolls are included.
 - Set `chargeReturnKm: true` if you want to charge the return distance too (km × 2), as many outstation cabs do.
 - `roundFareTo: 10` rounds estimates to the nearest ₹10.
 
@@ -108,14 +164,26 @@ api/          Server code (runs as Vercel Functions)
   status.js     student looks up / cancels a booking
   admin.js      admin list + update (needs ADMIN_PASSWORD)
   config.js     public fares and contact info
+  session.js    BITS sign-in
+  carpools.js   post, find, ask, accept, chat, request the cab
+  alerts.js     a student's alerts, and the team's test button
+  forum.js      posts, replies, votes, reports
   places.js     place suggestions (Google Places)
   estimate.js   road distance + approx fare (Google Routes)
 lib/
   settings.js   ← fares, routes, contact details (edit this)
   db.js         database connection + table setup
   maps.js       Google Maps calls (server side)
+  auth.js       checks Google sign-in and keeps the session
+  alerts.js     sends alerts by email and WhatsApp
+  flights.js    flight matching
+  carpool.js    loads a shared cab and decides who may see what
   util.js       shared helpers
 public/       The website (HTML, CSS, JS, logo)
+  golden-hour.css, golden-hour.js   the Golden Hour design system: colours, cards, buttons, the sky and the cab
+  site.css, admin.css               small additions for this site and the team page
+  split.js      route order and fare split, used by the site and the server
+  hubs.js       road distances between meeting points (generated)
 dev-server.js Local preview only (not used on Vercel)
 ```
 

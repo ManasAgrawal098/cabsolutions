@@ -1,4 +1,6 @@
 import { query } from '../lib/db.js';
+import { alertAll } from '../lib/alerts.js';
+import { loadRides, tripText } from '../lib/carpool.js';
 import { handler, HttpError, getBody, clean, checkAdmin, serialise, todayIST } from '../lib/util.js';
 
 const STATUSES = ['pending', 'confirmed', 'completed', 'cancelled'];
@@ -72,6 +74,7 @@ export default handler(async (req, res) => {
     const fare = b.final_fare === '' || b.final_fare == null ? null : parseInt(b.final_fare, 10);
     if (fare != null && (Number.isNaN(fare) || fare < 0)) throw new HttpError(400, 'Final fare must be a number.');
 
+    const [old] = await query('SELECT status, carpool_with FROM bookings WHERE id = $1', [id]);
     const rows = await query(
       `UPDATE bookings SET
          status = COALESCE($2, status),
@@ -86,7 +89,18 @@ export default handler(async (req, res) => {
        clean(b.vehicle_number, 20).toUpperCase() || null, fare, clean(b.admin_note, 500) || null]
     );
     if (!rows.length) throw new HttpError(404, 'Booking not found.');
-    return res.status(200).json({ booking: serialise(rows[0]) });
+    const now = rows[0];
+    if (old.carpool_with && now.status !== old.status && ['confirmed', 'cancelled'].includes(now.status)) {
+      const [x] = await loadRides(query, [old.carpool_with]);
+      const car = [now.driver_name, now.vehicle_number].filter(Boolean).join(', ');
+      if (x) await alertAll(x.riders.map((r) => ({
+        to: r, open: x.c.id, trip: tripText(x, x.times[r.hub]),
+        ...(now.status === 'confirmed'
+          ? { title: 'Your cab is confirmed', text: `Our team confirmed your cab.${car ? ` Driver: ${car}.` : ''} Your share is Rs. ${x.money.byId[r.member_id].amount}.` }
+          : { title: 'Your cab was cancelled', text: 'Our team had to cancel this cab. You can ask up to 3 backup cabs in one tap.' }),
+      })));
+    }
+    return res.status(200).json({ booking: serialise(now) });
   }
 
   throw new HttpError(405, 'Method not allowed.');

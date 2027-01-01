@@ -1,4 +1,6 @@
 import { query } from '../lib/db.js';
+import { alertAll } from '../lib/alerts.js';
+import { loadRides, tripText } from '../lib/carpool.js';
 import { handler, HttpError, getBody, clean, normalisePhone, serialise, todayIST, notifyTeam } from '../lib/util.js';
 
 // What a student is allowed to see about their own booking
@@ -17,6 +19,7 @@ function publicView(row) {
     pickup: b.pickup,
     dropoff: b.dropoff,
     passengers: b.passengers,
+    carpool_with: b.carpool_with,
     est_fare: b.est_fare,
     final_fare: b.final_fare,
     fare_basis: b.fare_basis,
@@ -58,6 +61,10 @@ export default handler(async (req, res) => {
       [id, phone]
     );
     await notifyTeam(`Booking ${id} cancelled by student`, [`${current.route_label} on ${current.travel_date} ${current.travel_time}`]);
+    if (rows[0].carpool_with) {
+      const [x] = await loadRides(query, [rows[0].carpool_with]);
+      if (x) await alertAll(x.riders.filter((r) => r.member_id !== x.c.host_id).map((r) => ({ to: r, title: 'Your cab was cancelled', trip: tripText(x, x.times[r.hub]), open: x.c.id, text: 'The host cancelled this cab. You can ask up to 3 backup cabs in one tap.' })));
+    }
     return res.status(200).json({ booking: publicView(rows[0]) });
   }
 

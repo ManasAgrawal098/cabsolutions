@@ -1,126 +1,62 @@
+// Look up a booking, then show where it stands, the fare, the driver and the number plate.
 (async function () {
-  const form = $('#lookup');
-  const errBox = $('#lookup-error');
-  const result = $('#result');
-  let current = null;
-
-  const STEPS = ['pending', 'confirmed', 'completed'];
-  const STATUS_TEXT = {
-    pending: 'We have your request and will confirm it soon on WhatsApp.',
-    confirmed: 'Your cab is confirmed. Driver details are below.',
-    completed: 'Ride completed. Thanks for riding with us!',
-    cancelled: 'This booking was cancelled.',
+  const form = $('#lookup'), box = $('#box'), scene = $('#scene');
+  const STATE = {
+    pending: ['Waiting for our team', 'wait', 'We have your request and will confirm it on WhatsApp soon.'],
+    confirmed: ['Cab confirmed', 'ok', 'Your cab is confirmed.'],
+    completed: ['Done', '', 'Thanks for riding with us.'],
+    cancelled: ['Cancelled', 'off', 'This booking was cancelled.'],
   };
-
-  // Prefill from link or last booking
-  const params = new URLSearchParams(location.search);
+  api('/api/session').then((s) => showCount(s.unseen)).catch(() => {});
   const last = store.get('sc_last');
-  const id = (params.get('id') || last?.id || '').toUpperCase();
+  const id = (new URLSearchParams(location.search).get('id') || last?.id || '').toUpperCase();
   if (id) $('#bid').value = id;
   if (last && last.id === id) $('#bphone').value = last.phone;
+  const show = (on) => { $('#lookup-card').hidden = on; $('#found').hidden = !on; $('#result').hidden = !on; };
 
   async function lookup() {
-    errBox.classList.remove('show');
-    const btn = $('#lookup-btn');
+    const btn = $('#lookup-btn'), err = $('#lookup-error');
+    err.innerHTML = '';
     btn.disabled = true;
     try {
-      const q = new URLSearchParams({ id: $('#bid').value.trim(), phone: $('#bphone').value.trim() });
-      const { booking } = await api(`/api/status?${q}`);
-      current = booking;
-      store.set('sc_last', { id: booking.id, phone: $('#bphone').value.trim() });
-      render(booking);
-    } catch (e) {
-      result.classList.add('hidden');
-      errBox.textContent = e.message;
-      errBox.classList.add('show');
-    } finally {
-      btn.disabled = false;
-    }
+      const phone = $('#bphone').value.trim();
+      const { booking } = await api(`/api/status?${new URLSearchParams({ id: $('#bid').value.trim(), phone })}`);
+      store.set('sc_last', { id: booking.id, phone });
+      render(booking, await getConfig());
+    } catch (e) { show(false); err.innerHTML = note('bad', esc(e.message), '', 'role="alert"'); } finally { btn.disabled = false; }
   }
-
   form.addEventListener('submit', (e) => { e.preventDefault(); lookup(); });
   if ($('#bid').value && $('#bphone').value) lookup();
 
-  async function render(b) {
-    const cfg = await getConfig();
-    const v = cfg.vehicles[b.vehicle];
-    const fare = b.final_fare ?? b.est_fare;
-    const fareLabel = b.final_fare != null ? 'Fare' : 'Estimated fare';
-    const fareText = bookingFareText(b, cfg);
-    const stepIdx = STEPS.indexOf(b.status);
-
-    result.classList.remove('hidden');
-    result.innerHTML = `
-      <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap">
-        <div>
-          <div class="muted" style="font-size:13px">Booking</div>
-          <div style="font-family:ui-monospace,Menlo,monospace;font-size:22px;font-weight:800;color:var(--navy)">${esc(b.id)}</div>
-        </div>
-        <span class="badge ${b.status}">${b.status}</span>
-      </div>
-      ${b.status !== 'cancelled' ? `
-        <div class="timeline">
-          ${['Requested', 'Confirmed', 'Completed'].map((t, i) => `<div class="t ${i <= stepIdx ? 'done' : ''}">${t}</div>`).join('')}
-        </div>` : '<div style="height:12px"></div>'}
-      <p style="margin:0 0 16px">${STATUS_TEXT[b.status]}${b.status === 'cancelled' && b.cancelled_by === 'team' ? ' Please message us on WhatsApp if you have questions.' : ''}${b.status === 'pending' && b.fare_basis !== 'fixed' && b.final_fare == null ? " The fare shown is an estimate: we'll confirm the exact price on WhatsApp, based on demand and availability with our cab partners." : ''}</p>
-
-      ${b.driver_name || b.driver_phone ? `
-        <div class="driver">
-          <div class="av">🚗</div>
-          <div style="flex:1">
-            <b>${esc(b.driver_name || 'Your driver')}</b>
-            <div class="muted" style="font-size:14px">${esc(v.label)}${b.vehicle_number ? ` · ${esc(b.vehicle_number)}` : ''}</div>
-          </div>
-          ${b.driver_phone ? `<a class="btn btn-navy btn-sm" href="tel:${esc(b.driver_phone)}">Call</a>` : ''}
-        </div>` : ''}
-
-      ${b.admin_note ? `<div class="alert ok show" style="margin:0 0 16px">Note from our team: ${esc(b.admin_note)}</div>` : ''}
-
-      <div class="summary" style="max-width:none">
-        <div><span>Route</span><span>${esc(b.route_label)}</span></div>
-        <div><span>Pickup</span><span>${esc(b.pickup || '')}</span></div>
-        <div><span>When</span><span>${niceDate(b.travel_date, { weekday: 'long', day: 'numeric', month: 'long' })}, ${niceTime(b.travel_time)}</span></div>
-        <div><span>Vehicle</span><span>${esc(v.label)} · ${b.passengers} passenger${b.passengers > 1 ? 's' : ''}</span></div>
-        <div><span>${fareLabel}</span><span>${fareText}</span></div>
-      </div>
-
-
-      <div class="btn-row">
-        <a class="btn btn-wa" href="${waLink(cfg.contactPhone, `Hi! About my cab booking ${b.id} (${b.route_label}, ${niceDate(b.travel_date)} ${niceTime(b.travel_time)}):`)}" target="_blank" rel="noopener">Message us</a>
-        <button class="btn btn-ghost" id="refresh">Refresh</button>
-        ${b.can_cancel ? '<button class="btn btn-danger" id="cancel">Cancel booking</button>' : ''}
-      </div>
-      <div class="alert err" id="cancel-error"></div>
-      <div id="cancel-confirm" class="hidden mt" style="padding:14px;border-radius:12px;background:var(--bad-soft)">
-        <b>Cancel this booking?</b>
-        <p style="margin:4px 0 12px;font-size:14px">This can't be undone. You can always book again.</p>
-        <div class="btn-row">
-          <button class="btn btn-danger" id="cancel-yes" style="background:var(--bad);color:#fff;border:0">Yes, cancel it</button>
-          <button class="btn btn-ghost" id="cancel-no">Keep booking</button>
-        </div>
-      </div>`;
-
+  function render(b, cfg) {
+    const v = cfg.vehicles[b.vehicle], [label, kind, line] = STATE[b.status], people = `${b.passengers} ${b.passengers === 1 ? 'person' : 'people'}`;
+    const at = ['pending', 'confirmed', 'completed'].indexOf(b.status), guess = b.final_fare == null && b.fare_basis !== 'fixed';
+    const steps = [['Requested', 'We have your booking.'], ['Cab confirmed', "Your driver's details show up here and on WhatsApp."], ['Done', 'You ride.']];
+    const [from, to] = b.route_label.split(' → ');
+    for (const [k, x] of Object.entries({ time: hours(b.travel_time), car: b.vehicle, people: b.passengers })) scene.setAttribute(k, x);
+    $('#found').innerHTML = `<div class="gh-row"><span class="gh-tag ${kind ? `gh-tag--${kind}` : ''}">${label}</span><span class="gh-plate gh-plate--id">${esc(b.id)}</span></div>
+      <h1 tabindex="-1">${esc(from)}${to ? ` to ${esc(to)}` : ''}</h1><p><b>${niceDate(b.travel_date, { weekday: 'long', day: 'numeric', month: 'long' })}, ${niceTime(b.travel_time)}</b></p>
+      <div><div class="gh-lab">${guess ? 'About' : 'Your cab'}</div>${(b.final_fare ?? b.est_fare) == null ? '<p>We share the fare on WhatsApp when we confirm.</p>' : `<span class="gh-pay">${rupees(b.final_fare ?? b.est_fare)}</span>`}
+      <p class="gh-muted" style="margin-top:8px">${esc(v.label)}, ${people}.${b.fare_basis === 'per_km' && cfg.tollsExtra ? ' Tolls are extra.' : ''}${guess ? ' An estimate: we confirm the exact price on WhatsApp.' : ''}</p></div>
+      <button type="button" class="gh-text" id="another">Look up another</button>`;
+    $('#result').innerHTML = `<div class="gh-cols"><div class="gh-stack l wide">
+        ${b.driver_name || b.driver_phone || b.vehicle_number ? `<section class="gh-card gh-stack"><h2>Your driver</h2><div class="gh-row">${b.vehicle_number ? `<span class="gh-plate">${esc(b.vehicle_number)}</span>` : ''}<b class="fill" style="font-size:20px">${esc(b.driver_name || '')}</b>${b.driver_phone ? `<a class="gh-btn gh-btn--ok" href="tel:${esc(b.driver_phone)}">${icon('phone')}Call ${esc(b.driver_phone)}</a>` : ''}</div></section>` : ''}
+        ${b.admin_note ? note('wait', 'From our team', esc(b.admin_note)) : ''}
+        <section class="gh-card gh-stack"><h2>${line}</h2>${b.status === 'cancelled' ? `<p>${b.cancelled_by === 'team' ? 'Message us on WhatsApp if you have questions.' : 'You can book again any time.'}</p>` : `<ol class="gh-road">${steps.map(([t, x], i) => `<li class="${i === at ? 'me' : i === 2 ? 'end' : ''}" ${i === at ? 'aria-current="step"' : ''}><h3>${t}</h3><span class="gh-muted">${x}</span></li>`).join('')}</ol>`}</section></div>
+      <div class="gh-stack l"><section class="gh-card gh-stack"><h2>Your trip</h2><dl class="gh-list tight"><div><dt>Pickup</dt><dd>${esc(b.pickup || '')}</dd></div><div><dt>Drop</dt><dd>${esc(b.dropoff || '')}</dd></div><div><dt>Name</dt><dd>${esc(b.name)}</dd></div></dl>
+        ${b.carpool_with ? `<p>This is a shared cab. <a href="/tagalong#ride-${esc(b.carpool_with)}">See who is in it and what each person pays</a></p>` : ''}</section>
+        <section class="gh-stack"><a class="gh-btn" href="${waLink(cfg.contactPhone, `Hi! About my cab booking ${b.id} (${b.route_label}, ${niceDate(b.travel_date)} ${niceTime(b.travel_time)}):`)}" target="_blank" rel="noopener">Message our team</a><button type="button" class="gh-btn gh-btn--quiet" id="refresh">Check again</button>${b.can_cancel ? '<button type="button" class="gh-btn gh-btn--stopline" id="cancel">Cancel booking</button>' : ''}</section></div></div>`;
+    show(true);
+    $('#another').onclick = () => { show(false); $('#bid').value = ''; $('#bid').focus(); };
     $('#refresh').onclick = lookup;
-    const cancelBtn = $('#cancel');
-    if (cancelBtn) {
-      cancelBtn.onclick = () => $('#cancel-confirm').classList.remove('hidden');
-      $('#cancel-no').onclick = () => $('#cancel-confirm').classList.add('hidden');
+    if ($('#cancel')) $('#cancel').onclick = () => {
+      box.innerHTML = `<h1 id="box-title">Cancel this booking?</h1><p>${esc(from)}${to ? ` to ${esc(to)}` : ''}, ${niceDate(b.travel_date)}. This can't be undone, but you can book again.${b.carpool_with ? ' Everyone else in the cab loses their seat and gets an alert.' : ''}</p><div id="cancel-err"></div><div class="gh-row"><button type="button" class="gh-btn gh-btn--quiet fill" id="cancel-no">Keep booking</button><button type="button" class="gh-btn gh-btn--stop fill" id="cancel-yes">Cancel booking</button></div>`;
+      box.showModal();
+      $('#cancel-no').onclick = () => box.close();
       $('#cancel-yes').onclick = async () => {
         $('#cancel-yes').disabled = true;
-        try {
-          const { booking } = await api('/api/status', {
-            method: 'POST',
-            body: JSON.stringify({ id: current.id, phone: $('#bphone').value.trim(), action: 'cancel' }),
-          });
-          current = booking;
-          render(booking);
-        } catch (e) {
-          const box = $('#cancel-error');
-          box.textContent = e.message;
-          box.classList.add('show');
-          $('#cancel-yes').disabled = false;
-        }
+        try { const r = await api('/api/status', { method: 'POST', body: JSON.stringify({ id: b.id, phone: $('#bphone').value.trim(), action: 'cancel' }) }); box.close(); render(r.booking, cfg); } catch (e) { $('#cancel-err').innerHTML = note('bad', esc(e.message), '', 'role="alert"'); $('#cancel-yes').disabled = false; }
       };
-    }
+    };
   }
 })();

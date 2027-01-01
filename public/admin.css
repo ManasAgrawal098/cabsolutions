@@ -1,0 +1,13 @@
+/* The team page: only what Golden Hour doesn't already cover. */
+.stats dt { font-size: 14px; font-weight: 600; }
+.stats dd { font-size: 40px; font-weight: 800; line-height: 1.1; letter-spacing: -.02em; }
+.stats .wait { background: var(--sun); }
+.bk-head { width: 100%; display: grid; grid-template-columns: 92px minmax(0, 1fr) auto; gap: 16px; align-items: center; padding: 0; border: 0; background: none; text-align: left; font-size: 16px; line-height: 1.4; cursor: pointer; }
+.bk-when b { display: block; font-size: 20px; font-weight: 800; line-height: 1.15; }
+.bk-body { display: none; margin-top: 18px; padding-top: 18px; border-top: 2px solid var(--lavender); }
+.bk.open .bk-body { display: flex; flex-direction: column; gap: 24px; }
+.kv dt { font-size: 14px; color: var(--ink-2); }
+.kv dd { font-weight: 600; overflow-wrap: anywhere; }
+.vendor { position: sticky; bottom: 12px; z-index: 5; width: 100%; max-width: 1160px; margin: 0 auto; padding: 0 clamp(12px, 3vw, 24px); }
+.vendor .gh-card { outline: 4px solid var(--ink); }
+@media (max-width: 760px) { .bk-head { grid-template-columns: 84px minmax(0, 1fr); } .bk-head .bk-tags { grid-column: 1 / -1; } }

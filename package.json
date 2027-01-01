@@ -5,12 +5,14 @@
   "type": "module",
   "description": "Cab booking website for BITS Pilani students, run by Students' Connect",
   "scripts": {
-    "dev": "node dev-server.js"
+    "dev": "node dev-server.js",
+    "test": "node --test test/split.test.mjs test/api.test.mjs"
   },
   "engines": {
     "node": ">=20"
   },
   "dependencies": {
+    "nodemailer": "^11.4.1",
     "pg": "^8.13.0"
   }
 }
