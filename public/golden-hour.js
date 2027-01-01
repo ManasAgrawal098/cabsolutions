@@ -8,6 +8,7 @@
   var PAINT = { sun: ['#FFC93C', '#F0A81E'], coral: ['#FF6B4A', '#E04E31'], teal: ['#2BB3A3', '#1F9083'], blue: ['#4A7DE8', '#335FC2'] };
   var n = 0, CAP = { sedan: 4, ertiga: 6 };
   function car(kind, color) { var p = PAINT[color] || PAINT[kind === 'ertiga' ? 'coral' : 'sun']; n += 1; return ART[kind].replace(/@B@/g, p[0]).replace(/@S@/g, p[1]).replace(/@ID@/g, 'ghc' + n); }
+  function sign(kind) { return '<g transform="translate(0 ' + (kind === 'ertiga' ? 4 : 13) + ')"><rect x="146" y="-24" width="92" height="28" rx="7" fill="#1B1836"/><text x="192" y="-4" text-anchor="middle" font-size="17" font-weight="800" fill="#FFC93C" font-family="Lexend,sans-serif">CAB</text></g>'; }
   function still() { return window.matchMedia('(prefers-reduced-motion: reduce)').matches; }
   /* whole rupees that add up exactly: any spare rupee goes to the last seats */
   function split(total, seats) { var low = Math.floor(total / seats), spare = total - low * seats, out = []; for (var i = 0; i < seats; i += 1) out.push(low + (i >= seats - spare ? 1 : 0)); return out; }
@@ -22,22 +23,23 @@
     if (!this.q) { this.q = window.matchMedia('(prefers-reduced-motion: reduce)'); this.onq = function () { me.wake(); }; }
     this.q.addEventListener('change', this.onq); this.setAttribute('aria-hidden', 'true'); this.draw();
     if (window.IntersectionObserver) { this.io = new IntersectionObserver(function (e) { me.seen = e[0].isIntersecting; if (me.seen) me.wake(); }); this.io.observe(this); } else this.seen = true;
-    if (this.getAttribute('drive') === 'intro') this.extra = 2.6; this.wake();
+    if (this.getAttribute('drive') === 'intro') this.extra = 2.6; this.wake(); this.follow();
   };
-  P.disconnectedCallback = function () { cancelAnimationFrame(this.raf); this.running = false; if (this.io) this.io.disconnect(); if (this.q) this.q.removeEventListener('change', this.onq); };
+  P.disconnectedCallback = function () { cancelAnimationFrame(this.raf); this.running = false; if (this.io) this.io.disconnect(); if (this.q) this.q.removeEventListener('change', this.onq); if (this.unfollow) this.unfollow(); };
   P.attributeChangedCallback = function (k, a, b) { if (!this.sky || a === b) return; if (k === 'car' || k === 'color') { this.draw(); } else this.paint(); if (k === 'people' || k === 'guests' || k === 'time') this.boost(0.35); this.wake(); };
   P.draw = function () {
     var kind = this.getAttribute('car') || 'sedan', none = kind === 'none'; if (!ART[kind]) kind = 'sedan'; this.kind = kind;
     var full = 'position:absolute;inset:0;', T = 'transition:opacity .5s;';
-    this.innerHTML = '<div style="' + full + 'background:linear-gradient(#0F1238,#2C2F73 70%)"></div><svg width="100%" height="60%" style="' + full + '"><g fill="#fff">' + ART.stars + '</g></svg>' +
+    /* the view sticks to the window, so the car stays in sight while a tall card scrolls past */
+    this.innerHTML = '<div style="position:sticky;top:0;height:min(100%,100vh);height:min(100%,100svh)">' + '<div style="' + full + 'background:linear-gradient(#0F1238,#2C2F73 70%)"></div><svg width="100%" height="60%" style="' + full + '"><g fill="#fff">' + ART.stars + '</g></svg>' +
       ['#5E4B9A,#FF9E7A 62%,#FFD9A0', '#3FA9E8,#BFE9F7 70%', '#4A2F7A,#FF6F59 60%,#FFC27A'].map(function (g) { return '<div data-s style="' + full + T + 'background:linear-gradient(' + g + ')"></div>'; }).join('') +
       '<div data-sun style="position:absolute;width:96px;height:96px;margin:-48px;border-radius:50%;background:#FFD84D;box-shadow:0 0 0 18px rgba(255,216,77,.28),0 0 0 38px rgba(255,216,77,.14);transition:left .5s,top .5s,opacity .5s"></div><div data-moon style="position:absolute;width:66px;height:66px;margin:-33px;border-radius:50%;background:#F3F1FF;box-shadow:inset -14px -7px 0 #CFCBEA;transition:left .5s,top .5s,opacity .5s"></div>' +
       '<svg class="pl" width="150" height="62" viewBox="0 0 150 62" style="position:absolute;top:16%;left:0;animation:gh-plane 18s linear infinite">' + ART.plane + '</svg>' +
       [['far', 86, 3200, 260], ['mid', 80, 3600, 230], ['near', 70, 4000, 200]].map(function (l) { return '<div data-l style="position:absolute;left:0;bottom:' + l[1] + 'px;width:' + l[2] + 'px;height:' + l[3] + 'px">' + ART[l[0]] + '</div>'; }).join('') +
       '<div style="position:absolute;left:0;right:0;bottom:0;height:82px;background:#3B3750"></div><div data-l style="position:absolute;left:0;bottom:16px;width:4000px;height:8px;background:repeating-linear-gradient(90deg,#FFF1C9 0 70px,transparent 70px 160px)"></div>' +
       '<div data-dark style="position:absolute;left:0;right:0;bottom:0;height:380px;background:linear-gradient(rgba(15,18,56,0),#0F1238 60%);' + T + '"></div>' +
-      (none ? '' : '<div data-car style="position:absolute;left:var(--car-left,clamp(-20px,50cqw - 40px,760px));bottom:14px;width:var(--car-size,clamp(360px,44cqw,600px));pointer-events:none"><div data-body><svg width="100%" viewBox="0 0 640 150" style="display:block;overflow:visible"><path data-beam d="M344 78 L1500 -30 L1500 200 L348 92 Z" fill="#FFF3B0" style="' + T + '"/>' + car(kind, this.getAttribute('color')) + '<g transform="translate(0 ' + (kind === 'ertiga' ? 4 : 13) + ')"><rect x="146" y="-24" width="92" height="28" rx="7" fill="#1B1836"/><text x="192" y="-4" text-anchor="middle" font-size="17" font-weight="800" fill="#FFC93C" font-family="Lexend,sans-serif">CAB</text></g></svg></div></div>') +
-      '<div data-stone style="position:absolute;right:clamp(16px,12cqw,200px);bottom:40px;width:176px;border-radius:88px 88px 10px 10px;overflow:hidden;background:#fff;color:#1B1836;text-align:center;font-weight:700;animation:gh-stone .8s 1.2s cubic-bezier(.2,1.2,.4,1) backwards"><div style="height:84px;padding-top:52px;background:#FFC93C;font-size:15px;line-height:1.2">Booking ID</div><div data-id style="padding:12px 8px 20px;font-size:28px;font-weight:800;line-height:1.2"></div></div>';
+      (none ? '' : '<div data-car style="position:absolute;left:var(--car-left,clamp(-20px,50cqw - 40px,760px));bottom:14px;width:var(--car-size,clamp(360px,44cqw,600px));pointer-events:none"><div data-body style="' + T.replace('.5s', '.2s') + '"><svg width="100%" viewBox="0 0 640 150" style="display:block;overflow:visible"><path data-beam d="M344 78 L1500 -30 L1500 200 L348 92 Z" fill="#FFF3B0" style="' + T + '"/>' + car(kind, this.getAttribute('color')) + sign(kind) + '</svg></div></div>') +
+      '<div data-stone style="position:absolute;right:clamp(16px,12cqw,200px);bottom:40px;width:176px;border-radius:88px 88px 10px 10px;overflow:hidden;background:#fff;color:#1B1836;text-align:center;font-weight:700;animation:gh-stone .8s 1.2s cubic-bezier(.2,1.2,.4,1) backwards"><div style="height:84px;padding-top:52px;background:#FFC93C;font-size:15px;line-height:1.2">Booking ID</div><div data-id style="padding:12px 8px 20px;font-size:28px;font-weight:800;line-height:1.2"></div></div></div>';
     this.sky = this.querySelectorAll('[data-s]'); this.ls = this.querySelectorAll('[data-l]'); this.carEl = this.querySelector('[data-car]'); this.bodyEl = this.querySelector('[data-body]'); this.wheels = this.querySelectorAll('[data-wheel]');
     this.paint(true);
   };
@@ -50,6 +52,7 @@
     orb('[data-sun]', k, k > 0 && k < 1); orb('[data-moon]', m, m < 0.95);
     this.querySelector('[data-dark]').style.opacity = 0.62 * night; this.querySelector('.pl').style.display = this.hasAttribute('plane') ? '' : 'none';
     var st = this.getAttribute('stone'), se = this.querySelector('[data-stone]'); se.style.display = st ? '' : 'none'; if (st) this.querySelector('[data-id]').textContent = st;
+    if (this.mini) this.park();
     if (!this.carEl) return; this.querySelector('[data-beam]').style.opacity = 0.55 * night;
     seat(this.carEl, Number(this.getAttribute('people') || 0) + Number(this.getAttribute('guests') || 0), first);
     this.carEl.style.transition = first || still() ? 'none' : 'transform 1.7s cubic-bezier(.6,-.12,.8,.4)'; this.carEl.style.transform = this.hasAttribute('gone') ? 'translateX(130cqw)' : 'none';
@@ -64,6 +67,32 @@
     [[0.08, 1600], [0.34, 1800], [0.85, 2000], [1.3, 160]].forEach(function (a, i) { me.ls[i].style.transform = 'translateX(' + -((x * a[0]) % a[1]) + 'px)'; });
     if (this.bodyEl) { this.bodyEl.style.transform = 'translateY(' + (Math.sin(x / 21) * Math.min(2.5, this.v * 1.6)).toFixed(2) + 'px) rotate(' + ((goal - this.v) * -0.9).toFixed(2) + 'deg)'; var a = 'rotate(' + ((x * 3.6) % 360).toFixed(1) + ')'; this.wheels.forEach(function (w) { w.setAttribute('transform', a); }); }
     if (this.v < 0.004 && goal === 0) { this.running = false; return; } this.raf = requestAnimationFrame(f);
+  };
+
+  /* The little cab: whenever the big one is scrolled away or covered, a small copy waits at the bottom of the window.
+     So there is always exactly one cab in sight. It never takes a tap. */
+  P.follow = function () {
+    if (this.mini || !this.carEl) return; var me = this, due = 0, mini = this.mini = document.createElement('div');
+    mini.className = 'gh-mini'; mini.setAttribute('aria-hidden', 'true'); document.body.appendChild(mini);
+    var soon = function () { if (!due) due = requestAnimationFrame(function () { due = 0; me.park(); }); };
+    var grow = window.ResizeObserver && new ResizeObserver(soon), swap = new MutationObserver(soon), band = this.parentElement;
+    if (grow) { grow.observe(document.body); grow.observe(band); } swap.observe(band, { childList: true, subtree: true, attributes: true, attributeFilter: ['hidden', 'class'] });
+    window.addEventListener('scroll', soon, { passive: true }); window.addEventListener('resize', soon);
+    this.unfollow = function () { cancelAnimationFrame(due); if (grow) grow.disconnect(); swap.disconnect(); window.removeEventListener('scroll', soon); window.removeEventListener('resize', soon); mini.remove(); me.mini = me.unfollow = null; };
+    this.park();
+  };
+  P.park = function () {
+    var mini = this.mini, look = this.kind + '|' + (this.getAttribute('color') || ''), floor = window.innerHeight, fresh = mini.look !== look;
+    if (fresh) { mini.look = look; mini.innerHTML = '<svg viewBox="0 -14 364 148" width="100%">' + car(this.kind, this.getAttribute('color')) + sign(this.kind) + '</svg>'; }
+    seat(mini, Number(this.getAttribute('people') || 0) + Number(this.getAttribute('guests') || 0), fresh);
+    /* it stands on whatever is pinned to the bottom: the tabs on a phone, or the bar for picked cabs */
+    document.querySelectorAll('.gh-tabs,.gh-bar').forEach(function (e) { var r = e.getBoundingClientRect(); if (r.height && r.bottom > window.innerHeight - 120) floor = Math.min(floor, r.top); });
+    mini.style.bottom = Math.max(0, window.innerHeight - floor) + 'px';
+    var c = this.carEl ? this.carEl.getBoundingClientRect() : { width: 0 }, right = c.left + c.width * 364 / 640;
+    var clear = c.width > 0 && c.left > -4 && right < document.documentElement.clientWidth + 4 && c.top > 0 && c.bottom < floor + 4;
+    if (clear) this.parentElement.querySelectorAll('.gh-card').forEach(function (e) { var r = e.getBoundingClientRect(); if (r.height && r.left < right - 8 && r.right > c.left + 8 && r.top < c.bottom - 8 && r.bottom > c.top + 8) clear = false; });
+    mini.classList.toggle('on', !clear); if (this.bodyEl) this.bodyEl.style.opacity = clear ? 1 : 0;
+    if (!still()) mini.querySelectorAll('[data-wheel]').forEach(function (w) { w.setAttribute('transform', 'rotate(' + ((window.scrollY * 1.6) % 360).toFixed(1) + ')'); });
   };
 
   function Car() { return Reflect.construct(HTMLElement, [], Car); }

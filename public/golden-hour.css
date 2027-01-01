@@ -28,6 +28,13 @@
 .gh-band{position:relative;background:var(--night)}.gh-band>gh-scene{position:absolute;inset:0}.gh-band>:not(gh-scene){position:relative}.gh-band-in{padding:4px clamp(12px,3vw,40px) 210px}.gh-band--side .gh-band-in{padding-bottom:64px;min-height:470px}.gh-band--low .gh-band-in{min-height:350px}
 @media(max-width:900px){.gh-band--side .gh-band-in{padding-bottom:190px}}
 gh-scene{display:block;position:relative;overflow:clip;container-type:size;background:var(--night)}gh-scene *{box-sizing:border-box}gh-car{display:inline-block;width:132px;line-height:0;vertical-align:middle}
+/* the big cab keeps clear of the card beside it; with a booking stone next to it, there is room for both or the stone goes */
+gh-scene{--car-left:clamp(-20px,min(50cqw - 40px,100cqw - 217px),760px)}
+@media(min-width:901px){gh-scene{--car-left:clamp(556px,50cqw - 40px,760px)}}
+@media(max-width:900px){gh-scene[stone]{--car-left:10px;--car-size:clamp(250px,60cqw,360px)}}
+@media(min-width:901px) and (max-width:1279px){gh-scene [data-stone]{display:none!important}}
+/* the little cab, shown only while the big one is out of sight */
+.gh-mini{position:fixed;right:clamp(10px,3vw,32px);bottom:0;z-index:3;width:clamp(104px,12vw,150px);line-height:0;pointer-events:none;opacity:0;transition:opacity .2s}.gh-mini.on{opacity:1}.gh-mini svg{display:block;overflow:visible}@media print{.gh-mini{display:none}}
 /* cards */
 .gh-card{background:var(--white);border-radius:var(--radius-l);padding:clamp(18px,2.2vw,26px);min-width:0}.gh-card--ask{width:100%;max-width:500px;border-radius:34px;display:flex;flex-direction:column;gap:18px}.gh-card--lav{background:var(--lavender)}.gh-card--sky{background:var(--sky-tint)}.gh-card--in{animation:gh-in .5s cubic-bezier(.2,1.3,.4,1)}
 /* buttons */

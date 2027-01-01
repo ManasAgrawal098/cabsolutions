@@ -259,7 +259,7 @@
       <p class="gh-hint">Sending it to us gets you a faster answer.</p>
       <div class="gh-row"><a class="gh-btn gh-btn--quiet gh-btn--s" href="/status">See my booking</a><a class="gh-text" href="/">Book another cab</a></div>`;
     scene.setAttribute('stone', b.id);
-    scene.setAttribute('gone', '');
+    scene.boost?.(1.6);
     $('h1', s).focus({ preventScroll: true });
     window.scrollTo({ top: 0 });
   }
